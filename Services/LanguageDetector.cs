@@ -10,27 +10,27 @@ public static partial class LanguageDetector
 {
     private static readonly HashSet<string> SpanishStopwords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al",
-        "y", "o", "pero", "sino", "porque", "aunque", "como", "cuando", "donde",
-        "quien", "que", "cual", "cuyo", "este", "esta", "estos", "estas", "ese",
-        "esa", "esos", "esas", "aquel", "aquella", "yo", "tu", "usted", "ustedes",
+        "el", "él", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al",
+        "y", "o", "pero", "sino", "porque", "aunque", "como", "cómo", "cuando", "cuándo", "donde", "dónde",
+        "quien", "quién", "que", "qué", "cual", "cuál", "cuyo", "este", "esta", "está", "estos", "estas", "ese",
+        "esa", "esos", "esas", "aquel", "aquella", "yo", "tu", "tú", "usted", "ustedes",
         "nosotros", "nosotras", "ellos", "ellas", "su", "sus", "nuestro", "nuestra",
-        "nuestros", "nuestras", "mi", "mis", "tus", "para", "por", "con",
+        "nuestros", "nuestras", "mi", "mí", "mis", "tus", "para", "por", "con",
         "entre", "sobre", "hacia", "desde", "hasta", "contra", "durante", "mediante",
-        "segun", "ante", "bajo", "tras", "muy", "mas", "menos", "tambien", "tampoco",
-        "siempre", "nunca", "aqui", "alli", "ahora", "despues", "antes", "luego",
-        "entonces", "hola", "gracias", "buenos", "buenas", "dias", "tardes", "noches",
-        "favor", "es", "son", "estan", "fue", "fueron", "era", "eran",
-        "ser", "estar", "haber", "tener", "hacer", "poder", "decir", "ir", "ver",
-        "dar", "saber", "querer", "llegar", "pasar", "deber", "poner", "parecer",
+        "segun", "según", "ante", "bajo", "tras", "muy", "mas", "más", "menos", "tambien", "también", "tampoco",
+        "siempre", "nunca", "aqui", "aquí", "alli", "allí", "ahora", "despues", "después", "antes", "luego",
+        "entonces", "hola", "gracias", "buenos", "buenas", "dias", "días", "tardes", "noches",
+        "favor", "es", "son", "estan", "están", "estoy", "soy", "fue", "fueron", "era", "eran", "estaba",
+        "ser", "estar", "haber", "tener", "tengo", "hacer", "hace", "poder", "puede", "puedo", "decir", "ir", "ver",
+        "dar", "saber", "querer", "quiero", "llegar", "pasar", "deber", "poner", "parecer",
         "quedar", "creer", "hablar", "llevar", "dejar", "seguir", "encontrar", "llamar",
-        "hay", "habia", "hubo", "todo", "toda", "todos", "todas", "nada", "algo",
+        "hay", "habia", "había", "hubo", "todo", "toda", "todos", "todas", "nada", "algo",
         "alguien", "nadie", "otro", "otra", "otros", "otras", "mismo", "misma",
-        "cada", "solo", "solamente", "ademas", "todavia", "aun", "ya", "si", "quizas",
-        "claro", "bueno", "bien", "mal", "mejor", "peor", "grande", "pequeno",
-        "nuevo", "nueva", "viejo", "vieja", "primer", "primera", "ultimo", "ultima",
-        "archivo", "ventana", "teclado", "pantalla", "aplicacion", "usuario", "clave",
-        "contrasena", "guardar", "cerrar", "copiar", "traducir", "idioma", "espanol", "ingles"
+        "cada", "solo", "sólo", "solamente", "ademas", "además", "todavia", "todavía", "aun", "aún", "ya", "si", "sí", "quizas", "quizás",
+        "claro", "bueno", "bien", "mal", "mejor", "peor", "grande", "pequeno", "pequeño",
+        "nuevo", "nueva", "viejo", "vieja", "primer", "primera", "ultimo", "último", "ultima", "última",
+        "archivo", "ventana", "teclado", "pantalla", "aplicacion", "aplicación", "usuario", "clave",
+        "contrasena", "contraseña", "guardar", "cerrar", "copiar", "traducir", "idioma", "espanol", "español", "ingles", "inglés"
     };
 
     private static readonly HashSet<string> EnglishStopwords = new(StringComparer.OrdinalIgnoreCase)
@@ -69,39 +69,51 @@ public static partial class LanguageDetector
         "le", "les", "des", "du", "au", "aux", "et", "ou", "mais", "donc", "car",
         "dans", "avec", "pour", "sans", "sous", "sur", "chez", "vers", "entre",
         "je", "tu", "il", "elle", "nous", "vous", "ils", "elles", "ce", "cet", "cette",
-        "ces", "est", "sont", "avoir", "etre", "être", "faire", "bonjour", "merci",
+        "ces", "est", "sont", "suis", "sommes", "êtes", "était", "été", "avoir", "avez", "avons",
+        "etre", "être", "faire", "fait", "peut", "veut", "bonjour", "merci", "ça", "cela",
         "oui", "non", "pas", "plus", "très", "tres", "tout", "tous", "une", "qui",
-        "que", "quoi", "comment", "pourquoi", "quand", "où", "mon", "ton", "son"
+        "que", "quoi", "comment", "pourquoi", "quand", "où", "mon", "ton", "son",
+        "aussi", "encore", "déjà", "après", "beaucoup", "toujours", "jamais", "maintenant", "français"
     };
 
     private static readonly HashSet<string> GermanStopwords = new(StringComparer.OrdinalIgnoreCase)
     {
         "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem",
-        "einer", "und", "oder", "aber", "nicht", "ich", "du", "er", "sie", "es",
-        "wir", "ihr", "ist", "sind", "war", "haben", "sein", "werden", "kann",
-        "mit", "auf", "für", "von", "zu", "bei", "nach", "aus", "über", "unter",
-        "hallo", "danke", "bitte", "ja", "nein", "sehr", "wie", "was", "warum", "wann"
+        "einer", "und", "oder", "aber", "nicht", "kein", "keine", "keinen", "ich", "du", "er", "sie", "es",
+        "wir", "ihr", "mir", "dir", "mich", "dich", "sich", "ist", "sind", "war", "waren",
+        "haben", "sein", "werden", "kann", "können", "möchte", "müssen", "würde", "hätte", "wäre",
+        "mit", "auf", "für", "von", "zu", "bei", "nach", "aus", "über", "unter", "auch", "noch", "schon",
+        "immer", "hier", "dort", "jetzt", "dann", "wenn", "weil", "dass", "mehr", "viel", "gut", "guten",
+        "geht", "tag", "morgen", "abend", "hallo", "danke", "bitte", "ja", "nein", "sehr",
+        "wie", "was", "warum", "wann", "mein", "meine", "dein", "unser", "dieser", "diese", "dieses", "deutsch"
     };
 
     private static readonly HashSet<string> PortugueseStopwords = new(StringComparer.OrdinalIgnoreCase)
     {
         "os", "as", "um", "uma", "uns", "umas", "do", "da", "dos", "das", "no", "na",
-        "nos", "nas", "ao", "aos", "pelo", "pela", "não", "nao", "sim", "eu", "você",
-        "voce", "ele", "ela", "nós", "nos", "eles", "elas", "com", "para", "por",
-        "sem", "entre", "sobre", "muito", "mais", "menos", "também", "tambem",
-        "olá", "ola", "obrigado", "obrigada", "bom", "boa", "tudo", "bem", "como", "está"
+        "nos", "nas", "ao", "aos", "pelo", "pela", "não", "nao", "sim", "eu", "você", "vocês",
+        "voce", "ele", "ela", "nós", "eles", "elas", "com", "para", "por",
+        "sem", "entre", "sobre", "muito", "mais", "menos", "também", "tambem", "então", "porém",
+        "olá", "ola", "obrigado", "obrigada", "bom", "boa", "tudo", "bem", "como", "está", "estão",
+        "são", "sou", "estou", "foi", "eram", "ter", "tenho", "fazer", "pode", "posso", "quero",
+        "ainda", "agora", "depois", "antes", "aqui", "ali", "onde", "quando", "quem", "qual",
+        "isso", "isto", "esse", "essa", "este", "esta", "meu", "minha", "seu", "sua", "nosso", "nossa", "português"
     };
 
     private static readonly HashSet<string> ItalianStopwords = new(StringComparer.OrdinalIgnoreCase)
     {
         "il", "lo", "gli", "le", "uno", "una", "del", "della", "dei", "degli", "delle",
-        "nel", "nella", "sul", "sulla", "che", "chi", "cosa", "come", "dove", "quando",
-        "perché", "perche", "io", "tu", "lui", "lei", "noi", "voi", "loro", "sono",
-        "siamo", "essere", "avere", "ciao", "grazie", "prego", "buongiorno", "molto",
-        "tutto", "tutti", "anche", "questo", "questa", "questi", "queste", "però", "ma"
+        "dalla", "dallo", "dalle", "dagli", "nel", "nella", "nello", "nelle", "negli",
+        "sul", "sulla", "sullo", "sulle", "sugli", "che", "chi", "cosa", "come", "dove", "quando",
+        "perché", "perche", "io", "tu", "lui", "lei", "noi", "voi", "loro", "è", "sono", "sei",
+        "siamo", "siete", "era", "stato", "stata", "essere", "avere", "ciao", "grazie", "prego",
+        "buongiorno", "molto", "poco", "più", "meno", "tutto", "tutti", "anche", "ancora",
+        "sempre", "mai", "qui", "lì", "ora", "adesso", "dopo", "prima", "bene", "male", "buono", "buona",
+        "questo", "questa", "questi", "queste", "però", "ma", "con", "per", "tra", "fra", "senza",
+        "mio", "mia", "tuo", "tua", "suo", "sua", "nostro", "nostra", "italiano"
     };
 
-    private static readonly string[] EnglishContractions =
+    private static readonly string[] EnglishContractionSuffixes =
     [
         "'t", "'s", "'re", "'ve", "'ll", "'m", "'d",
         "\u2019t", "\u2019s", "\u2019re", "\u2019ve", "\u2019ll", "\u2019m", "\u2019d"
@@ -118,23 +130,28 @@ public static partial class LanguageDetector
         "ing", "ness", "ship", "less", "ful", "ould", "tion", "sion", "ght", "ated", "izing"
     ];
 
+    private static readonly string[] PortugueseSuffixes =
+    [
+        "ção", "ções", "mente", "nho", "nha", "agem", "ável", "ível"
+    ];
+
+    private static readonly string[] GermanSuffixes =
+    [
+        "ung", "keit", "heit", "schaft", "lich", "isch", "chen"
+    ];
+
+    private static readonly string[] FrenchSuffixes =
+    [
+        "eux", "euse", "ment", "ique", "tion", "oir", "eau", "eaux"
+    ];
+
+    private static readonly string[] ItalianSuffixes =
+    [
+        "zione", "zioni", "ezza", "mente", "aggio", "issimo", "issima"
+    ];
+
     [GeneratedRegex(@"[\p{L}'’]+", RegexOptions.Compiled)]
     private static partial Regex WordRegex();
-
-    /// <summary>
-    /// Devuelve (SourceLanguage, TargetLanguage) entre "en" y "es".
-    /// Si el texto parece español devuelve ("es", "en"); en caso contrario ("en", "es").
-    /// </summary>
-    public static (string Source, string Target) DetectEnEs(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return ("en", "es");
-        }
-
-        (int esScore, int enScore) = ScoreSpanishVsEnglish(text);
-        return esScore > enScore ? ("es", "en") : ("en", "es");
-    }
 
     /// <summary>
     /// Detecta el idioma probable de un texto entre scripts Unicode y los principales idiomas latinos.
@@ -153,52 +170,78 @@ public static partial class LanguageDetector
             return scriptLang;
         }
 
-        (int esScore, int enScore) = ScoreSpanishVsEnglish(text);
+        int esScore = 0;
+        int enScore = 0;
         int frScore = 0;
         int deScore = 0;
         int ptScore = 0;
         int itScore = 0;
 
+        // Pase único de caracteres para diacríticos exclusivos y compartidos.
         foreach (char ch in text)
         {
             switch (ch)
             {
-                case 'ç' or 'Ç' or 'ã' or 'Ã' or 'õ' or 'Õ':
-                    ptScore += 6;
-                    if (ch is 'ç' or 'Ç')
-                    {
-                        frScore += 3;
-                    }
+                // Exclusivos de español
+                case 'ñ' or 'Ñ' or '¿' or '¡':
+                    esScore += 6;
                     break;
+
+                // Exclusivos de alemán (incluye ü/Ü y ß/ẞ)
+                case 'ä' or 'Ä' or 'ö' or 'Ö' or 'ü' or 'Ü' or 'ß' or 'ẞ':
+                    deScore += 6;
+                    break;
+
+                // Exclusivos de portugués
+                case 'ã' or 'Ã' or 'õ' or 'Õ':
+                    ptScore += 6;
+                    break;
+
+                // Compartido portugués / francés
+                case 'ç' or 'Ç':
+                    ptScore += 4;
+                    frScore += 3;
+                    break;
+
+                // Circunflejos compartidos portugués / francés
                 case 'ê' or 'Ê' or 'â' or 'Â':
                     ptScore += 3;
                     frScore += 3;
                     break;
-                case 'ä' or 'Ä' or 'ö' or 'Ö' or 'ß':
-                    deScore += 6;
+
+                // Exclusivos / muy fuertes en francés
+                case 'œ' or 'Œ' or 'î' or 'Î' or 'ô' or 'Ô' or 'û' or 'Û':
+                    frScore += 5;
                     break;
-                case 'à' or 'è' or 'ù' or 'î' or 'ô' or 'œ' or 'Œ':
+
+                // Graves compartidos francés / italiano
+                case 'à' or 'À' or 'è' or 'È' or 'ù' or 'Ù':
                     frScore += 3;
-                    if (ch is 'à' or 'è' or 'ù')
-                    {
-                        itScore += 2;
-                    }
+                    itScore += 3;
                     break;
-                case 'ì' or 'ò':
+
+                // Exclusivos / muy fuertes en italiano
+                case 'ì' or 'Ì' or 'ò' or 'Ò':
                     itScore += 5;
+                    break;
+
+                // Vocales con tilde aguda compartidas: peso ligero compartido
+                case 'é' or 'É':
+                    esScore += 1;
+                    ptScore += 1;
+                    frScore += 1;
+                    break;
+
+                case 'á' or 'Á' or 'í' or 'Í' or 'ó' or 'Ó' or 'ú' or 'Ú':
+                    esScore += 1;
+                    ptScore += 1;
                     break;
             }
         }
 
         string lower = text.ToLowerInvariant();
-        if (lower.Contains("c'est", StringComparison.Ordinal) ||
-            lower.Contains("qu'", StringComparison.Ordinal) ||
-            lower.Contains("j'", StringComparison.Ordinal) ||
-            lower.Contains("l'", StringComparison.Ordinal))
-        {
-            frScore += 3;
-        }
 
+        // Pase único de palabras para stopwords, contracciones, sufijos y dígrafos.
         foreach (Match match in WordRegex().Matches(lower))
         {
             string word = match.Value;
@@ -207,21 +250,85 @@ public static partial class LanguageDetector
                 continue;
             }
 
-            if (FrenchStopwords.Contains(word))
+            // Contracciones / elisiones
+            if (word == "c'est" || word == "c\u2019est")
             {
-                frScore += 3;
+                frScore += 5;
             }
-            if (GermanStopwords.Contains(word))
+            else if (word.StartsWith("qu'", StringComparison.Ordinal) ||
+                     word.StartsWith("qu\u2019", StringComparison.Ordinal) ||
+                     word.StartsWith("j'", StringComparison.Ordinal) ||
+                     word.StartsWith("j\u2019", StringComparison.Ordinal) ||
+                     word.StartsWith("n'", StringComparison.Ordinal) ||
+                     word.StartsWith("n\u2019", StringComparison.Ordinal))
             {
-                deScore += 3;
+                frScore += 4;
             }
-            if (PortugueseStopwords.Contains(word))
+            else if (word.StartsWith("d'", StringComparison.Ordinal) ||
+                     word.StartsWith("d\u2019", StringComparison.Ordinal) ||
+                     word.StartsWith("l'", StringComparison.Ordinal) ||
+                     word.StartsWith("l\u2019", StringComparison.Ordinal))
             {
-                ptScore += 3;
+                frScore += 2;
+                itScore += 1;
             }
-            if (ItalianStopwords.Contains(word))
+
+            if (word.Length >= 3)
             {
-                itScore += 3;
+                foreach (string contraction in EnglishContractionSuffixes)
+                {
+                    if (word.EndsWith(contraction, StringComparison.Ordinal))
+                    {
+                        enScore += 4;
+                        break;
+                    }
+                }
+            }
+
+            // Stopwords
+            if (SpanishStopwords.Contains(word)) esScore += 3;
+            if (EnglishStopwords.Contains(word)) enScore += 3;
+            if (FrenchStopwords.Contains(word)) frScore += 3;
+            if (GermanStopwords.Contains(word)) deScore += 3;
+            if (PortugueseStopwords.Contains(word)) ptScore += 3;
+            if (ItalianStopwords.Contains(word)) itScore += 3;
+
+            // Sufijos y dígrafos
+            if (word.Length >= 4)
+            {
+                if (EndsWithAny(word, SpanishSuffixes)) esScore += 2;
+                if (EndsWithAny(word, EnglishSuffixes)) enScore += 2;
+                if (EndsWithAny(word, PortugueseSuffixes)) ptScore += 2;
+                if (EndsWithAny(word, GermanSuffixes)) deScore += 2;
+                if (EndsWithAny(word, FrenchSuffixes)) frScore += 2;
+                if (EndsWithAny(word, ItalianSuffixes)) itScore += 2;
+            }
+
+            if (word.Contains("th", StringComparison.Ordinal) ||
+                word.Contains("wh", StringComparison.Ordinal) ||
+                word.Contains("sh", StringComparison.Ordinal) ||
+                word.Contains("ck", StringComparison.Ordinal) ||
+                word.Contains("oo", StringComparison.Ordinal) ||
+                word.Contains("ee", StringComparison.Ordinal))
+            {
+                enScore += 1;
+            }
+
+            if (word.Contains("sch", StringComparison.Ordinal) ||
+                word.Contains("tz", StringComparison.Ordinal))
+            {
+                deScore += 2;
+            }
+
+            if (word.Contains("nh", StringComparison.Ordinal) ||
+                word.Contains("lh", StringComparison.Ordinal))
+            {
+                ptScore += 2;
+            }
+
+            if (word.Contains("rr", StringComparison.Ordinal))
+            {
+                esScore += 1;
             }
         }
 
@@ -251,7 +358,8 @@ public static partial class LanguageDetector
             }
         }
 
-        if (best.Score < 2 || best.Score == secondBest)
+        // Exigir puntuación y margen suficientes en alfabeto latino para evitar falsos positivos.
+        if (best.Score < 4 || best.Score < secondBest + 2)
         {
             return null;
         }
@@ -274,8 +382,21 @@ public static partial class LanguageDetector
         return LanguageCatalog.AreSameBaseLanguage(targetLanguage, "en") ? "es" : "en";
     }
 
+    private static bool EndsWithAny(string word, string[] suffixes)
+    {
+        foreach (string suffix in suffixes)
+        {
+            if (word.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static string? DetectByUnicodeScript(string text)
     {
+        int latin = 0;
         int kana = 0;
         int hangul = 0;
         int cjk = 0;
@@ -289,7 +410,12 @@ public static partial class LanguageDetector
 
         foreach (char ch in text)
         {
-            if ((ch >= '\u3040' && ch <= '\u309F') || (ch >= '\u30A0' && ch <= '\u30FF'))
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+                (ch >= '\u00C0' && ch <= '\u024F') || (ch >= '\u1E00' && ch <= '\u1EFF'))
+            {
+                latin++;
+            }
+            else if ((ch >= '\u3040' && ch <= '\u309F') || (ch >= '\u30A0' && ch <= '\u30FF'))
             {
                 kana++;
             }
@@ -331,101 +457,50 @@ public static partial class LanguageDetector
             }
         }
 
-        if (kana > 0) return "ja";
-        if (hangul > 0) return "ko";
-        if (cjk > 0) return "zh-CN";
-        if (cyrillic > 0) return ukrainianMarkers > 0 ? "uk" : "ru";
-        if (arabic > 0) return "ar";
-        if (hebrew > 0) return "he";
-        if (greek > 0) return "el";
-        if (thai > 0) return "th";
-        if (devanagari > 0) return "hi";
-
-        return null;
-    }
-
-    private static (int EsScore, int EnScore) ScoreSpanishVsEnglish(string text)
-    {
-        int esScore = 0;
-        int enScore = 0;
-
-        foreach (char ch in text)
+        int nonLatin = kana + hangul + cjk + cyrillic + arabic + hebrew + greek + thai + devanagari;
+        if (nonLatin == 0)
         {
-            if (ch is 'á' or 'é' or 'í' or 'ó' or 'ú' or 'ü' or 'ñ'
-                or 'Á' or 'É' or 'Í' or 'Ó' or 'Ú' or 'Ü' or 'Ñ'
-                or '¿' or '¡')
+            return null;
+        }
+
+        int totalLetters = latin + nonLatin;
+        bool hasSignificantNonLatin =
+            (nonLatin >= 2 && (nonLatin * 100 / Math.Max(1, totalLetters)) >= 25) ||
+            (totalLetters <= 4 && nonLatin >= 1);
+
+        if (!hasSignificantNonLatin)
+        {
+            return null;
+        }
+
+        // Seleccionar el script no latino predominante (en japonés kana + kanji se agrupan).
+        int japaneseCount = kana > 0 ? kana + cjk : 0;
+        int chineseCount = kana > 0 ? 0 : cjk;
+
+        (string Code, int Count)[] scripts =
+        [
+            ("ja", japaneseCount),
+            ("ko", hangul),
+            ("zh-CN", chineseCount),
+            (ukrainianMarkers > 0 ? "uk" : "ru", cyrillic),
+            ("ar", arabic),
+            ("he", hebrew),
+            ("el", greek),
+            ("th", thai),
+            ("hi", devanagari)
+        ];
+
+        string? winner = null;
+        int maxCount = 0;
+        foreach ((string code, int count) in scripts)
+        {
+            if (count > maxCount)
             {
-                esScore += 5;
+                maxCount = count;
+                winner = code;
             }
         }
 
-        string lower = text.ToLowerInvariant();
-
-        foreach (string contraction in EnglishContractions)
-        {
-            if (lower.Contains(contraction, StringComparison.Ordinal))
-            {
-                enScore += 4;
-            }
-        }
-
-        foreach (Match match in WordRegex().Matches(lower))
-        {
-            string word = match.Value;
-            if (word.Length == 0)
-            {
-                continue;
-            }
-
-            if (SpanishStopwords.Contains(word))
-            {
-                esScore += 3;
-            }
-
-            if (EnglishStopwords.Contains(word))
-            {
-                enScore += 3;
-            }
-
-            if (word.Length >= 4)
-            {
-                foreach (string suffix in SpanishSuffixes)
-                {
-                    if (word.EndsWith(suffix, StringComparison.Ordinal))
-                    {
-                        esScore += 2;
-                        break;
-                    }
-                }
-
-                foreach (string suffix in EnglishSuffixes)
-                {
-                    if (word.EndsWith(suffix, StringComparison.Ordinal))
-                    {
-                        enScore += 2;
-                        break;
-                    }
-                }
-            }
-
-            if (word.Contains("th", StringComparison.Ordinal) ||
-                word.Contains("wh", StringComparison.Ordinal) ||
-                word.Contains("sh", StringComparison.Ordinal) ||
-                word.Contains("ck", StringComparison.Ordinal) ||
-                word.Contains("oo", StringComparison.Ordinal) ||
-                word.Contains("ee", StringComparison.Ordinal))
-            {
-                enScore += 1;
-            }
-
-            if (word.Contains("ñ", StringComparison.Ordinal) ||
-                word.Contains("qu", StringComparison.Ordinal) ||
-                word.Contains("rr", StringComparison.Ordinal))
-            {
-                esScore += 1;
-            }
-        }
-
-        return (esScore, enScore);
+        return winner;
     }
 }

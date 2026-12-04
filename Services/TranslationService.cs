@@ -5,12 +5,15 @@ using TraductorRapido.Providers;
 namespace TraductorRapido.Services;
 
 /// <summary>
-/// Orquestador multi-motor con prioridad configurable y respaldo automático (fallback).
+/// Orquestador multi-motor con prioridad configurable, caché LRU, presupuesto de tiempo global y respaldo automático (fallback).
 /// </summary>
 public sealed class TranslationService
 {
     private static readonly TimeSpan PerProviderTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan OverallBudgetTimeout = TimeSpan.FromSeconds(22);
+
     private readonly IReadOnlyList<ITranslationProvider> _providers;
+    private readonly TranslationCache _cache = new(capacity: 64);
 
     public TranslationService(HttpClient httpClient)
         : this(
@@ -28,6 +31,8 @@ public sealed class TranslationService
     {
         _providers = providers.ToList();
     }
+
+    public void ClearCache() => _cache.Clear();
 
     public bool IsProviderConfigured(ProviderMode mode, AppConfig config)
     {
@@ -54,6 +59,17 @@ public sealed class TranslationService
             throw new ArgumentException("El texto a traducir no puede estar vacío.", nameof(request));
         }
 
+        // Cortocircuito local cuando origen explícito == destino exacto.
+        if (!string.Equals(request.SourceLanguage, LanguageCatalog.AutoCode, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(request.SourceLanguage, request.TargetLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            return new TranslationResult(
+                request.Text.Trim(),
+                "Local",
+                request.SourceLanguage,
+                request.TargetLanguage);
+        }
+
         var failureNotes = new List<string>();
         List<ITranslationProvider> candidates = BuildCandidateList(mode, config, request, failureNotes);
 
@@ -66,11 +82,25 @@ public sealed class TranslationService
             throw new TranslationFailedException(failureNotes);
         }
 
+        TranslationCache.CacheKey cacheKey = TranslationCache.CreateKey(mode, request);
+        if (failureNotes.Count == 0 && _cache.TryGet(cacheKey, out TranslationResult cachedResult))
+        {
+            return cachedResult;
+        }
+
+        using var overallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        overallCts.CancelAfter(OverallBudgetTimeout);
+
         foreach (ITranslationProvider provider in candidates)
         {
             ct.ThrowIfCancellationRequested();
+            if (overallCts.IsCancellationRequested)
+            {
+                failureNotes.Add("Tiempo máximo global de traducción agotado.");
+                break;
+            }
 
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(overallCts.Token);
             timeoutCts.CancelAfter(PerProviderTimeout);
 
             try
@@ -79,14 +109,14 @@ public sealed class TranslationService
                     .TranslateAsync(request, config, timeoutCts.Token)
                     .ConfigureAwait(false);
 
-                if ((provider.Id == "google" || provider.Id == "deepl" || provider.Id == "azure") &&
+                if (SupportsCloudAutoDetection(provider.Id) &&
                     request.IsAutoDetectedDirection &&
                     !string.Equals(result.DetectedSourceLanguage, LanguageCatalog.AutoCode, StringComparison.OrdinalIgnoreCase) &&
                     LanguageCatalog.AreSameBaseLanguage(result.DetectedSourceLanguage, request.TargetLanguage))
                 {
-                    string correctedTarget = LanguageCatalog.AreSameBaseLanguage(request.TargetLanguage, "es")
-                        ? "en"
-                        : "es";
+                    string correctedTarget = ResolveFallbackTarget(
+                        request.TargetLanguage,
+                        request.PreferredFallbackTargetLanguage);
 
                     if (provider.SupportsLanguagePair(result.DetectedSourceLanguage, correctedTarget))
                     {
@@ -96,7 +126,7 @@ public sealed class TranslationService
                             correctedTarget,
                             IsAutoDetectedDirection: false);
 
-                        using var retryCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        using var retryCts = CancellationTokenSource.CreateLinkedTokenSource(overallCts.Token);
                         retryCts.CancelAfter(PerProviderTimeout);
 
                         result = await provider
@@ -105,15 +135,27 @@ public sealed class TranslationService
                     }
                 }
 
-                return result with
+                TranslationResult finalResult = result with
                 {
                     UsedFallback = failureNotes.Count > 0,
                     FailureNotes = failureNotes.Count > 0 ? failureNotes : null
                 };
+
+                if (!finalResult.UsedFallback)
+                {
+                    _cache.Set(cacheKey, finalResult);
+                }
+
+                return finalResult;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (OperationCanceledException) when (overallCts.IsCancellationRequested)
+            {
+                failureNotes.Add($"{provider.DisplayName}: Tiempo máximo global agotado.");
+                break;
             }
             catch (OperationCanceledException)
             {
@@ -122,6 +164,10 @@ public sealed class TranslationService
             catch (TranslationProviderException ex)
             {
                 failureNotes.Add($"{provider.DisplayName}: {ex.Message}");
+            }
+            catch (UriFormatException ex)
+            {
+                failureNotes.Add($"{provider.DisplayName}: URL inválida ({ex.Message}).");
             }
             catch (HttpRequestException ex)
             {
@@ -134,6 +180,27 @@ public sealed class TranslationService
         }
 
         throw new TranslationFailedException(failureNotes);
+    }
+
+    internal static string ResolveFallbackTarget(string currentTarget, string? preferredFallbackTarget)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredFallbackTarget) &&
+            !string.Equals(preferredFallbackTarget, LanguageCatalog.AutoCode, StringComparison.OrdinalIgnoreCase) &&
+            LanguageCatalog.FindByCode(preferredFallbackTarget) is LanguageOption preferredOption &&
+            !LanguageCatalog.AreSameBaseLanguage(preferredOption.Code, currentTarget))
+        {
+            return preferredOption.Code;
+        }
+
+        return LanguageCatalog.AreSameBaseLanguage(currentTarget, "es") ? "en" : "es";
+    }
+
+    private static bool SupportsCloudAutoDetection(string providerId)
+    {
+        return string.Equals(providerId, "google", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(providerId, "deepl", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(providerId, "azure", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(providerId, "lingva", StringComparison.OrdinalIgnoreCase);
     }
 
     private List<ITranslationProvider> BuildCandidateList(

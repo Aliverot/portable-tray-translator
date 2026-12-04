@@ -20,7 +20,6 @@ public sealed class FloatingTranslatorForm : Form
     private static readonly Color AccentHoverColor = Color.FromArgb(98, 154, 255);
     private static readonly Color TextPrimary = Color.FromArgb(243, 244, 246);
     private static readonly Color TextMuted = Color.FromArgb(156, 163, 175);
-    private static readonly Color SuccessColor = Color.FromArgb(52, 211, 153);
     private static readonly Color ErrorColor = Color.FromArgb(248, 113, 113);
 
     private const int FormClientWidth = 460;
@@ -30,6 +29,14 @@ public sealed class FloatingTranslatorForm : Form
     private readonly ConfigService _configService;
     private readonly TranslationService _translationService;
     private readonly ToolTip _toolTip = new();
+    private readonly Icon _windowIcon;
+
+    // 5 fuentes compartidas en GraphicsUnit.Pixel escaladas por DeviceDpi
+    private Font _fontBase = null!;
+    private Font _fontSmall = null!;
+    private Font _fontMedium = null!;
+    private Font _fontMediumBold = null!;
+    private Font _fontOutput = null!;
 
     private AppConfig _config;
     private ProviderMode _currentMode;
@@ -59,17 +66,27 @@ public sealed class FloatingTranslatorForm : Form
     internal ComboBox ProviderSelector => _providerCombo;
     internal ComboBox SourceLanguageSelector => _sourceLangCombo;
     internal ComboBox TargetLanguageSelector => _targetLangCombo;
+    internal TextBox QuickKeyInput => _quickKeyTextBox;
+    internal TextBox ManagerDeepLKeyInput => _mgrDeepLTextBox;
+    internal TextBox ManagerAzureKeyInput => _mgrAzureTextBox;
+    internal Label StatusLabel => _statusLabel;
 
     // Inline Quick Key Prompt
     private readonly Panel _quickKeyPanel;
     private readonly Label _quickKeyTitleLabel;
     private readonly TextBox _quickKeyTextBox;
     private readonly TextBox _quickRegionTextBox;
+    private readonly Button _quickKeyToggleButton;
     private readonly Button _quickKeySaveButton;
     private readonly Button _quickKeyCancelButton;
 
     // Inline Keys Manager
     private readonly Panel _keysManagerPanel;
+    private readonly Label _mgrTitleLabel;
+    private readonly Label _lblDeepL;
+    private readonly Label _lblAzure;
+    private readonly Label _lblRegion;
+    private readonly Label _lblEmail;
     private readonly TextBox _mgrDeepLTextBox;
     private readonly Button _mgrDeepLClearButton;
     private readonly TextBox _mgrAzureTextBox;
@@ -77,6 +94,7 @@ public sealed class FloatingTranslatorForm : Form
     private readonly TextBox _mgrAzureRegionTextBox;
     private readonly TextBox _mgrMyMemoryEmailTextBox;
     private readonly Button _mgrMyMemoryClearButton;
+    private readonly Button _mgrToggleKeysButton;
     private readonly Button _mgrSaveButton;
     private readonly Button _mgrCloseButton;
 
@@ -99,36 +117,38 @@ public sealed class FloatingTranslatorForm : Form
         _sourceLang = _config.SourceLanguage;
         _targetLang = _config.TargetLanguage;
 
+        _windowIcon = TrayIconFactory.CreateWindowIcon();
+        CreateSharedFonts(out _fontBase, out _fontSmall, out _fontMedium, out _fontMediumBold, out _fontOutput);
+
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
         TopMost = true;
-        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
         BackColor = BgColor;
         ForeColor = TextPrimary;
-        Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+        Font = _fontBase;
+        Icon = _windowIcon;
         Padding = new Padding(1);
 
         // Header
         _headerPanel = new Panel { BackColor = BgColor };
         _headerPanel.MouseDown += OnDragMouseDown;
 
-        _providerCombo = new DarkComboBox
-        {
-            Font = new Font("Segoe UI", 9f, FontStyle.Regular)
-        };
+        _providerCombo = new DarkComboBox { Font = _fontMedium };
         foreach (ProviderMode mode in ProviderModeHelper.AllModes)
         {
             _providerCombo.Items.Add(ProviderModeHelper.ToDisplayLabel(mode));
         }
         _suppressComboEvents = true;
-        _providerCombo.SelectedIndex = ProviderModeHelper.AllModes.ToList().IndexOf(_currentMode);
-        if (_providerCombo.SelectedIndex < 0)
+        int initialModeIdx = ProviderModeHelper.IndexOf(_currentMode);
+        if (initialModeIdx < 0)
         {
-            _providerCombo.SelectedIndex = 0;
+            initialModeIdx = 0;
             _currentMode = ProviderMode.Auto;
         }
+        _providerCombo.SelectedIndex = initialModeIdx;
         _suppressComboEvents = false;
         _providerCombo.SelectedIndexChanged += OnProviderComboChanged;
 
@@ -148,22 +168,16 @@ public sealed class FloatingTranslatorForm : Form
         _languageBarPanel = new Panel { BackColor = BgColor };
         _languageBarPanel.MouseDown += OnDragMouseDown;
 
-        _sourceLangCombo = new DarkComboBox
-        {
-            Font = new Font("Segoe UI", 8.75f, FontStyle.Regular)
-        };
+        _sourceLangCombo = new DarkComboBox { Font = _fontMedium };
         _sourceLangCombo.SelectedIndexChanged += OnLanguageComboChanged;
         _toolTip.SetToolTip(_sourceLangCombo, "Idioma de origen");
 
         _swapLangButton = CreateFlatButton("⇄", ButtonColor, ButtonHoverColor);
-        _swapLangButton.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+        _swapLangButton.Font = _fontMediumBold;
         _swapLangButton.Click += OnSwapLanguagesClick;
         _toolTip.SetToolTip(_swapLangButton, "Intercambiar idiomas");
 
-        _targetLangCombo = new DarkComboBox
-        {
-            Font = new Font("Segoe UI", 8.75f, FontStyle.Regular)
-        };
+        _targetLangCombo = new DarkComboBox { Font = _fontMedium };
         _targetLangCombo.SelectedIndexChanged += OnLanguageComboChanged;
         _toolTip.SetToolTip(_targetLangCombo, "Idioma de destino");
 
@@ -181,18 +195,22 @@ public sealed class FloatingTranslatorForm : Form
         _quickKeyTitleLabel = new Label
         {
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
+            Font = _fontMediumBold,
             AutoSize = false
         };
         _quickKeyTextBox = CreateDarkTextBox("Pega tu API key aquí...");
+        _quickKeyTextBox.UseSystemPasswordChar = true;
         _quickKeyTextBox.KeyDown += OnQuickKeyInputKeyDown;
 
         _quickRegionTextBox = CreateDarkTextBox("Región Azure (opcional, ej. eastus)");
         _quickRegionTextBox.Visible = false;
         _quickRegionTextBox.KeyDown += OnQuickKeyInputKeyDown;
 
+        _quickKeyToggleButton = CreateFlatButton("Ver", ButtonColor, ButtonHoverColor);
+        _quickKeyToggleButton.Click += OnQuickKeyToggleVisibilityClick;
+
         _quickKeySaveButton = CreateFlatButton("Guardar", AccentColor, AccentHoverColor);
-        _quickKeySaveButton.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
+        _quickKeySaveButton.Font = _fontMediumBold;
         _quickKeySaveButton.Click += OnQuickKeySaveClick;
 
         _quickKeyCancelButton = CreateFlatButton("Cancelar", ButtonColor, ButtonHoverColor);
@@ -201,7 +219,7 @@ public sealed class FloatingTranslatorForm : Form
         _quickKeyPanel.Controls.AddRange(
         [
             _quickKeyTitleLabel, _quickKeyTextBox, _quickRegionTextBox,
-            _quickKeySaveButton, _quickKeyCancelButton
+            _quickKeyToggleButton, _quickKeySaveButton, _quickKeyCancelButton
         ]);
 
         // Inline Keys Manager Panel
@@ -212,11 +230,13 @@ public sealed class FloatingTranslatorForm : Form
         };
         _keysManagerPanel.Paint += (_, e) => DrawPanelBorder(e.Graphics, _keysManagerPanel.ClientRectangle, BorderColor);
 
-        _mgrDeepLTextBox = CreateDarkTextBox("API Key DeepL Free (opcional)");
+        _mgrDeepLTextBox = CreateDarkTextBox("API Key DeepL (opcional)");
+        _mgrDeepLTextBox.UseSystemPasswordChar = true;
         _mgrDeepLClearButton = CreateFlatButton("Borrar", ButtonColor, ButtonHoverColor);
         _mgrDeepLClearButton.Click += (_, _) => _mgrDeepLTextBox.Text = string.Empty;
 
         _mgrAzureTextBox = CreateDarkTextBox("API Key Azure Translator (opcional)");
+        _mgrAzureTextBox.UseSystemPasswordChar = true;
         _mgrAzureClearButton = CreateFlatButton("Borrar", ButtonColor, ButtonHoverColor);
         _mgrAzureClearButton.Click += (_, _) => _mgrAzureTextBox.Text = string.Empty;
 
@@ -225,38 +245,36 @@ public sealed class FloatingTranslatorForm : Form
         _mgrMyMemoryClearButton = CreateFlatButton("Borrar", ButtonColor, ButtonHoverColor);
         _mgrMyMemoryClearButton.Click += (_, _) => _mgrMyMemoryEmailTextBox.Text = string.Empty;
 
+        _mgrToggleKeysButton = CreateFlatButton("Mostrar claves", ButtonColor, ButtonHoverColor);
+        _mgrToggleKeysButton.Click += OnManagerToggleKeysVisibilityClick;
+
         _mgrSaveButton = CreateFlatButton("Guardar", AccentColor, AccentHoverColor);
-        _mgrSaveButton.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
+        _mgrSaveButton.Font = _fontMediumBold;
         _mgrSaveButton.Click += OnKeysManagerSaveClick;
 
         _mgrCloseButton = CreateFlatButton("Cerrar", ButtonColor, ButtonHoverColor);
-        _mgrCloseButton.Click += (_, _) =>
-        {
-            _keysManagerPanel.Visible = false;
-            Relayout();
-        };
+        _mgrCloseButton.Click += (_, _) => CloseKeysManagerPanel();
 
-        var mgrTitle = new Label
+        _mgrTitleLabel = new Label
         {
-            Name = "mgrTitle",
             Text = "Claves API portables (config.json)",
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 8.75f, FontStyle.Bold),
+            Font = _fontMediumBold,
             AutoSize = false
         };
-        var lblDeepL = CreateFieldLabel("DeepL:");
-        var lblAzure = CreateFieldLabel("Azure:");
-        var lblRegion = CreateFieldLabel("Región:");
-        var lblEmail = CreateFieldLabel("Email:");
+        _lblDeepL = CreateFieldLabel("DeepL:");
+        _lblAzure = CreateFieldLabel("Azure:");
+        _lblRegion = CreateFieldLabel("Región:");
+        _lblEmail = CreateFieldLabel("Email:");
 
         _keysManagerPanel.Controls.AddRange(
         [
-            mgrTitle,
-            lblDeepL, _mgrDeepLTextBox, _mgrDeepLClearButton,
-            lblAzure, _mgrAzureTextBox, _mgrAzureClearButton,
-            lblRegion, _mgrAzureRegionTextBox,
-            lblEmail, _mgrMyMemoryEmailTextBox, _mgrMyMemoryClearButton,
-            _mgrSaveButton, _mgrCloseButton
+            _mgrTitleLabel,
+            _lblDeepL, _mgrDeepLTextBox, _mgrDeepLClearButton,
+            _lblAzure, _mgrAzureTextBox, _mgrAzureClearButton,
+            _lblRegion, _mgrAzureRegionTextBox,
+            _lblEmail, _mgrMyMemoryEmailTextBox, _mgrMyMemoryClearButton,
+            _mgrToggleKeysButton, _mgrSaveButton, _mgrCloseButton
         ]);
 
         // Source & Output
@@ -264,7 +282,7 @@ public sealed class FloatingTranslatorForm : Form
         {
             BackColor = SurfaceColor,
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+            Font = _fontBase,
             PlaceholderText = "Escribe o pega texto y pulsa Enter..."
         };
         _sourceTextBox.KeyDown += OnSourceKeyDown;
@@ -274,7 +292,7 @@ public sealed class FloatingTranslatorForm : Form
             ReadOnly = true,
             BackColor = Color.FromArgb(33, 35, 42),
             ForeColor = TextPrimary,
-            Font = new Font("Segoe UI", 10.5f, FontStyle.Regular),
+            Font = _fontOutput,
             PlaceholderText = "La traducción aparecerá aquí..."
         };
 
@@ -286,7 +304,7 @@ public sealed class FloatingTranslatorForm : Form
         {
             Text = "Listo",
             ForeColor = TextMuted,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+            Font = _fontSmall,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft
         };
@@ -297,7 +315,7 @@ public sealed class FloatingTranslatorForm : Form
             StartTranslationFromSource(allowAutoFlip: string.Equals(_sourceLang, LanguageCatalog.AutoCode, StringComparison.OrdinalIgnoreCase));
 
         _copyButton = CreateFlatButton("Copiar", AccentColor, AccentHoverColor);
-        _copyButton.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
+        _copyButton.Font = _fontMediumBold;
         _copyButton.Click += OnCopyClick;
 
         _footerPanel.Controls.AddRange([_statusLabel, _translateButton, _copyButton]);
@@ -345,6 +363,19 @@ public sealed class FloatingTranslatorForm : Form
             sizeof(int));
     }
 
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+
+        RecreateSharedFontsAndApply();
+        _providerCombo.ApplyDpiScale();
+        _sourceLangCombo.ApplyDpiScale();
+        _targetLangCombo.ApplyDpiScale();
+
+        Relayout();
+        ClampBoundsToWorkingArea();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
@@ -363,8 +394,7 @@ public sealed class FloatingTranslatorForm : Form
 
             if (_keysManagerPanel.Visible)
             {
-                _keysManagerPanel.Visible = false;
-                Relayout();
+                CloseKeysManagerPanel();
                 return true;
             }
 
@@ -411,16 +441,46 @@ public sealed class FloatingTranslatorForm : Form
         }
 
         CancelInFlightTranslation();
-        _copyFlashCts?.Cancel();
-        _copyFlashCts?.Dispose();
-        _toolTip.Dispose();
         base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            CancelInFlightTranslation();
+            _copyFlashCts?.Cancel();
+            _copyFlashCts?.Dispose();
+            _copyFlashCts = null;
+
+            _toolTip.Dispose();
+            _windowIcon.Dispose();
+
+            _fontBase?.Dispose();
+            _fontSmall?.Dispose();
+            _fontMedium?.Dispose();
+            _fontMediumBold?.Dispose();
+            _fontOutput?.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     /// <summary>
     /// Muestra la ventana flotante junto al cursor (o centrada) y traduce el texto capturado si existe.
     /// </summary>
     public void ShowAndTranslate(string? capturedText, Point? anchorPoint)
+    {
+        CaptureOutcome outcome = string.IsNullOrWhiteSpace(capturedText)
+            ? CaptureOutcome.NoSelection
+            : CaptureOutcome.Captured;
+        ShowAndTranslate(new SelectionCaptureResult(capturedText, outcome), anchorPoint);
+    }
+
+    /// <summary>
+    /// Muestra la ventana flotante con el resultado completo de la captura (UIA / Portapapeles / Consola / UIPI).
+    /// </summary>
+    public void ShowAndTranslate(SelectionCaptureResult captureResult, Point? anchorPoint)
     {
         CancelInFlightTranslation();
 
@@ -432,11 +492,12 @@ public sealed class FloatingTranslatorForm : Form
         SyncProviderComboSelection(_currentMode);
         PopulateLanguageCombos(_currentMode);
 
+        ResetKeyVisibility();
         _keysManagerPanel.Visible = false;
         _quickKeyPanel.Visible = false;
         _pendingKeyMode = null;
 
-        string cleanText = capturedText?.Trim() ?? string.Empty;
+        string cleanText = captureResult.Text?.Trim() ?? string.Empty;
         _sourceTextBox.Text = cleanText;
 
         string effectiveSource = _sourceLang;
@@ -464,7 +525,23 @@ public sealed class FloatingTranslatorForm : Form
         {
             _isAutoDetectedDirection = isAuto;
             _outputTextBox.Text = string.Empty;
-            SetStatus("Listo (Ctrl+Shift+T)", isError: false);
+
+            if (captureResult.Outcome == CaptureOutcome.SkippedConsole)
+            {
+                SetStatus("Terminal detectada: pega el texto manualmente", isError: false);
+            }
+            else if (captureResult.Outcome == CaptureOutcome.BlockedByElevatedWindow)
+            {
+                SetStatus("Ventana como Administrador: copia manualmente o ejecuta como Admin", isError: false);
+            }
+            else if (!string.IsNullOrWhiteSpace(_configService.LastLoadWarning))
+            {
+                SetStatus("Aviso config.json (ver tooltip)", isError: false, _configService.LastLoadWarning);
+            }
+            else
+            {
+                SetStatus("Listo (Ctrl+Shift+T)", isError: false);
+            }
         }
 
         Relayout();
@@ -495,13 +572,104 @@ public sealed class FloatingTranslatorForm : Form
         }
     }
 
+    private int S(int px) => (int)Math.Round(px * (DeviceDpi / 96f));
+
+    private void CreateSharedFonts(
+        out Font fontBase,
+        out Font fontSmall,
+        out Font fontMedium,
+        out Font fontMediumBold,
+        out Font fontOutput)
+    {
+        float pxPerPoint = DeviceDpi / 72f;
+        fontBase = new Font("Segoe UI", 9.5f * pxPerPoint, FontStyle.Regular, GraphicsUnit.Pixel);
+        fontSmall = new Font("Segoe UI", 8.5f * pxPerPoint, FontStyle.Regular, GraphicsUnit.Pixel);
+        fontMedium = new Font("Segoe UI", 8.75f * pxPerPoint, FontStyle.Regular, GraphicsUnit.Pixel);
+        fontMediumBold = new Font("Segoe UI", 8.75f * pxPerPoint, FontStyle.Bold, GraphicsUnit.Pixel);
+        fontOutput = new Font("Segoe UI", 10.5f * pxPerPoint, FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+
+    private void RecreateSharedFontsAndApply()
+    {
+        Font oldBase = _fontBase;
+        Font oldSmall = _fontSmall;
+        Font oldMedium = _fontMedium;
+        Font oldMediumBold = _fontMediumBold;
+        Font oldOutput = _fontOutput;
+
+        CreateSharedFonts(out _fontBase, out _fontSmall, out _fontMedium, out _fontMediumBold, out _fontOutput);
+
+        Font = _fontBase;
+        _providerCombo.Font = _fontMedium;
+        _keysButton.Font = _fontSmall;
+        _closeButton.Font = _fontSmall;
+
+        _sourceLangCombo.Font = _fontMedium;
+        _swapLangButton.Font = _fontMediumBold;
+        _targetLangCombo.Font = _fontMedium;
+
+        _quickKeyTitleLabel.Font = _fontMediumBold;
+        _quickKeyTextBox.Font = _fontMedium;
+        _quickRegionTextBox.Font = _fontMedium;
+        _quickKeyToggleButton.Font = _fontSmall;
+        _quickKeySaveButton.Font = _fontMediumBold;
+        _quickKeyCancelButton.Font = _fontSmall;
+
+        _mgrTitleLabel.Font = _fontMediumBold;
+        _lblDeepL.Font = _fontSmall;
+        _lblAzure.Font = _fontSmall;
+        _lblRegion.Font = _fontSmall;
+        _lblEmail.Font = _fontSmall;
+        _mgrDeepLTextBox.Font = _fontMedium;
+        _mgrDeepLClearButton.Font = _fontSmall;
+        _mgrAzureTextBox.Font = _fontMedium;
+        _mgrAzureClearButton.Font = _fontSmall;
+        _mgrAzureRegionTextBox.Font = _fontMedium;
+        _mgrMyMemoryEmailTextBox.Font = _fontMedium;
+        _mgrMyMemoryClearButton.Font = _fontSmall;
+        _mgrToggleKeysButton.Font = _fontSmall;
+        _mgrSaveButton.Font = _fontMediumBold;
+        _mgrCloseButton.Font = _fontSmall;
+
+        _sourceTextBox.Font = _fontBase;
+        _outputTextBox.Font = _fontOutput;
+
+        _statusLabel.Font = _fontSmall;
+        _translateButton.Font = _fontSmall;
+        _copyButton.Font = _fontMediumBold;
+
+        oldBase?.Dispose();
+        oldSmall?.Dispose();
+        oldMedium?.Dispose();
+        oldMediumBold?.Dispose();
+        oldOutput?.Dispose();
+    }
+
     private void HideWindow()
     {
         CancelInFlightTranslation();
+        ResetKeyVisibility();
         _quickKeyPanel.Visible = false;
         _keysManagerPanel.Visible = false;
         _pendingKeyMode = null;
         Hide();
+    }
+
+    private void ResetKeyVisibility()
+    {
+        _quickKeyTextBox.UseSystemPasswordChar = true;
+        _quickKeyToggleButton.Text = "Ver";
+
+        _mgrDeepLTextBox.UseSystemPasswordChar = true;
+        _mgrAzureTextBox.UseSystemPasswordChar = true;
+        _mgrToggleKeysButton.Text = "Mostrar claves";
+    }
+
+    private void CloseKeysManagerPanel()
+    {
+        ResetKeyVisibility();
+        _keysManagerPanel.Visible = false;
+        Relayout();
     }
 
     private void CancelInFlightTranslation()
@@ -547,8 +715,9 @@ public sealed class FloatingTranslatorForm : Form
         if (!string.IsNullOrEmpty(localDetected) &&
             LanguageCatalog.AreSameBaseLanguage(localDetected, _targetLang))
         {
-            string opposite = LanguageCatalog.AreSameBaseLanguage(_targetLang, "es") ? "en" : "es";
-            return (localDetected, opposite, true);
+            string opposite = TranslationService.ResolveFallbackTarget(_targetLang, _lastDetectedSourceLang);
+            // Mantener SourceLanguage="auto" para que los motores en la nube confirmen el idioma real de origen.
+            return (LanguageCatalog.AutoCode, opposite, true);
         }
 
         return (LanguageCatalog.AutoCode, _targetLang, true);
@@ -574,12 +743,18 @@ public sealed class FloatingTranslatorForm : Form
 
         try
         {
-            var request = new TranslationRequest(text, sourceLang, targetLang, isAutoDetected);
+            var request = new TranslationRequest(
+                text,
+                sourceLang,
+                targetLang,
+                isAutoDetected,
+                PreferredFallbackTargetLanguage: _lastDetectedSourceLang);
+
             TranslationResult result = await _translationService
                 .TranslateAsync(request, mode, configSnapshot, ct)
                 .ConfigureAwait(true);
 
-            if (ct.IsCancellationRequested)
+            if (ct.IsCancellationRequested || IsDisposed)
             {
                 return;
             }
@@ -600,7 +775,7 @@ public sealed class FloatingTranslatorForm : Form
                 : $"{srcTag} → {tgtTag} · Vía {result.ProviderName}";
             string? tooltip = result.FailureNotes is { Count: > 0 }
                 ? string.Join(Environment.NewLine, result.FailureNotes)
-                : null;
+                : _configService.LastLoadWarning;
 
             SetStatus(viaText, isError: false, tooltip);
         }
@@ -610,13 +785,18 @@ public sealed class FloatingTranslatorForm : Form
         }
         catch (TranslationProviderException ex) when (ex.Kind == ProviderFailureKind.MissingApiKey)
         {
+            if (IsDisposed)
+            {
+                return;
+            }
+
             _outputTextBox.ForeColor = TextMuted;
             _outputTextBox.Text = string.Empty;
             ShowQuickKeyPrompt(mode);
         }
         catch (TranslationFailedException ex)
         {
-            if (ct.IsCancellationRequested)
+            if (ct.IsCancellationRequested || IsDisposed)
             {
                 return;
             }
@@ -627,7 +807,7 @@ public sealed class FloatingTranslatorForm : Form
         }
         catch (Exception ex)
         {
-            if (ct.IsCancellationRequested)
+            if (ct.IsCancellationRequested || IsDisposed)
             {
                 return;
             }
@@ -660,6 +840,7 @@ public sealed class FloatingTranslatorForm : Form
 
         if (_quickKeyPanel.Visible)
         {
+            ResetKeyVisibility();
             _quickKeyPanel.Visible = false;
             _pendingKeyMode = null;
             Relayout();
@@ -711,15 +892,7 @@ public sealed class FloatingTranslatorForm : Form
         if (string.Equals(_sourceLang, LanguageCatalog.AutoCode, StringComparison.OrdinalIgnoreCase))
         {
             newSource = _targetLang;
-            if (!string.IsNullOrWhiteSpace(_lastDetectedSourceLang) &&
-                !LanguageCatalog.AreSameBaseLanguage(_lastDetectedSourceLang, _targetLang))
-            {
-                newTarget = _lastDetectedSourceLang;
-            }
-            else
-            {
-                newTarget = LanguageCatalog.AreSameBaseLanguage(_targetLang, "es") ? "en" : "es";
-            }
+            newTarget = TranslationService.ResolveFallbackTarget(_targetLang, _lastDetectedSourceLang);
         }
         else
         {
@@ -822,13 +995,14 @@ public sealed class FloatingTranslatorForm : Form
     private void ShowQuickKeyPrompt(ProviderMode mode)
     {
         _pendingKeyMode = mode;
+        ResetKeyVisibility();
         _keysManagerPanel.Visible = false;
         _quickKeyPanel.Visible = true;
 
         bool isAzure = mode == ProviderMode.Azure;
         _quickKeyTitleLabel.Text = isAzure
             ? "Falta API key de Azure Translator (se guardará en config.json):"
-            : "Falta API key de DeepL Free (se guardará en config.json):";
+            : "Falta API key de DeepL (se guardará en config.json):";
 
         _quickKeyTextBox.Text = string.Empty;
         _quickRegionTextBox.Visible = isAzure;
@@ -840,9 +1014,25 @@ public sealed class FloatingTranslatorForm : Form
 
     private void CancelQuickKeyPrompt()
     {
+        ResetKeyVisibility();
         _quickKeyPanel.Visible = false;
         _pendingKeyMode = null;
         Relayout();
+    }
+
+    private void OnQuickKeyToggleVisibilityClick(object? sender, EventArgs e)
+    {
+        bool showPlain = _quickKeyTextBox.UseSystemPasswordChar;
+        _quickKeyTextBox.UseSystemPasswordChar = !showPlain;
+        _quickKeyToggleButton.Text = showPlain ? "Ocultar" : "Ver";
+    }
+
+    private void OnManagerToggleKeysVisibilityClick(object? sender, EventArgs e)
+    {
+        bool showPlain = _mgrDeepLTextBox.UseSystemPasswordChar;
+        _mgrDeepLTextBox.UseSystemPasswordChar = !showPlain;
+        _mgrAzureTextBox.UseSystemPasswordChar = !showPlain;
+        _mgrToggleKeysButton.Text = showPlain ? "Ocultar claves" : "Mostrar claves";
     }
 
     private void OnQuickKeyInputKeyDown(object? sender, KeyEventArgs e)
@@ -887,7 +1077,9 @@ public sealed class FloatingTranslatorForm : Form
 
         _config.SelectedProvider = ProviderModeHelper.ToConfigKey(targetMode);
         _configService.Save(_config);
+        _translationService.ClearCache();
 
+        ResetKeyVisibility();
         _quickKeyPanel.Visible = false;
         _pendingKeyMode = null;
         Relayout();
@@ -908,11 +1100,11 @@ public sealed class FloatingTranslatorForm : Form
     {
         if (_keysManagerPanel.Visible)
         {
-            _keysManagerPanel.Visible = false;
-            Relayout();
+            CloseKeysManagerPanel();
             return;
         }
 
+        ResetKeyVisibility();
         _quickKeyPanel.Visible = false;
         _pendingKeyMode = null;
 
@@ -933,10 +1125,9 @@ public sealed class FloatingTranslatorForm : Form
         _config.AzureRegion = _mgrAzureRegionTextBox.Text.Trim();
         _config.MyMemoryEmail = _mgrMyMemoryEmailTextBox.Text.Trim();
         _configService.Save(_config);
+        _translationService.ClearCache();
 
-        _keysManagerPanel.Visible = false;
-        Relayout();
-
+        CloseKeysManagerPanel();
         SetStatus("Claves guardadas en config.json", isError: false);
 
         if (!string.IsNullOrWhiteSpace(_sourceTextBox.Text) && !RequiresMissingKey(_currentMode))
@@ -977,7 +1168,7 @@ public sealed class FloatingTranslatorForm : Form
             _copyButton.BackColor = Color.FromArgb(24, 134, 96);
 
             await Task.Delay(1200, token).ConfigureAwait(true);
-            if (!token.IsCancellationRequested)
+            if (!token.IsCancellationRequested && !IsDisposed)
             {
                 _copyButton.Text = "Copiar";
                 _copyButton.BackColor = AccentColor;
@@ -996,7 +1187,7 @@ public sealed class FloatingTranslatorForm : Form
     private void SyncProviderComboSelection(ProviderMode mode)
     {
         _suppressComboEvents = true;
-        int idx = ProviderModeHelper.AllModes.ToList().IndexOf(mode);
+        int idx = ProviderModeHelper.IndexOf(mode);
         _providerCombo.SelectedIndex = idx >= 0 ? idx : 0;
         _suppressComboEvents = false;
     }
@@ -1012,133 +1203,142 @@ public sealed class FloatingTranslatorForm : Form
     {
         SuspendLayout();
 
-        int innerWidth = FormClientWidth - (OuterPad * 2);
-        int y = OuterPad;
+        int formWidth = S(FormClientWidth);
+        int outerPad = S(OuterPad);
+        int sectionGap = S(SectionGap);
+        int gap6 = S(6);
+        int barH = S(28);
+        int btnH = S(26);
+        int innerWidth = formWidth - (outerPad * 2);
+        int y = outerPad;
 
         // 1. Header (Motor + Claves + Cerrar)
-        _headerPanel.SetBounds(OuterPad, y, innerWidth, 28);
-        _closeButton.SetBounds(innerWidth - 28, 1, 28, 26);
-        _keysButton.SetBounds(_closeButton.Left - 32, 1, 28, 26);
-        _providerCombo.SetBounds(0, 1, _keysButton.Left - 6, 26);
-        y = _headerPanel.Bottom + SectionGap;
+        _headerPanel.SetBounds(outerPad, y, innerWidth, barH);
+        int iconBtnW = S(28);
+        _closeButton.SetBounds(innerWidth - iconBtnW, S(1), iconBtnW, btnH);
+        _keysButton.SetBounds(_closeButton.Left - iconBtnW - S(4), S(1), iconBtnW, btnH);
+        _providerCombo.SetBounds(0, S(1), _keysButton.Left - gap6, btnH);
+        y = _headerPanel.Bottom + sectionGap;
 
         // 2. Language Bar (Origen ⇄ Destino)
-        _languageBarPanel.SetBounds(OuterPad, y, innerWidth, 28);
-        const int swapW = 34;
-        int langComboW = (innerWidth - swapW - 12) / 2;
-        _sourceLangCombo.SetBounds(0, 1, langComboW, 26);
-        _swapLangButton.SetBounds(_sourceLangCombo.Right + 6, 1, swapW, 26);
-        _targetLangCombo.SetBounds(_swapLangButton.Right + 6, 1, innerWidth - _swapLangButton.Right - 6, 26);
-        y = _languageBarPanel.Bottom + SectionGap;
+        _languageBarPanel.SetBounds(outerPad, y, innerWidth, barH);
+        int swapW = S(34);
+        int langComboW = (innerWidth - swapW - (gap6 * 2)) / 2;
+        _sourceLangCombo.SetBounds(0, S(1), langComboW, btnH);
+        _swapLangButton.SetBounds(_sourceLangCombo.Right + gap6, S(1), swapW, btnH);
+        _targetLangCombo.SetBounds(_swapLangButton.Right + gap6, S(1), innerWidth - _swapLangButton.Right - gap6, btnH);
+        y = _languageBarPanel.Bottom + sectionGap;
 
-        // 2. Quick API Key Panel (optional)
+        // 3. Quick API Key Panel (optional)
         if (_quickKeyPanel.Visible)
         {
-            const int pad = 10;
+            int pad = S(10);
             int panelInnerW = innerWidth - (pad * 2);
             int py = pad;
 
-            _quickKeyTitleLabel.SetBounds(pad, py, panelInnerW, 18);
-            py += 22;
+            int titleH = S(18);
+            _quickKeyTitleLabel.SetBounds(pad, py, panelInnerW, titleH);
+            py += titleH + S(4);
 
-            _quickKeyTextBox.SetBounds(pad, py, panelInnerW, 24);
-            py += 30;
+            int keyRowH = Math.Max(S(24), _quickKeyTextBox.PreferredHeight);
+            _quickKeyTextBox.SetBounds(pad, py, panelInnerW, keyRowH);
+            py += keyRowH + gap6;
 
             if (_quickRegionTextBox.Visible)
             {
-                _quickRegionTextBox.SetBounds(pad, py, panelInnerW, 24);
-                py += 30;
+                int regionRowH = Math.Max(S(24), _quickRegionTextBox.PreferredHeight);
+                _quickRegionTextBox.SetBounds(pad, py, panelInnerW, regionRowH);
+                py += regionRowH + gap6;
             }
 
-            _quickKeyCancelButton.SetBounds(innerWidth - pad - 76, py, 76, 26);
-            _quickKeySaveButton.SetBounds(_quickKeyCancelButton.Left - 82, py, 76, 26);
-            py += 26 + pad;
+            int actionW = S(76);
+            int toggleW = S(68);
+            _quickKeyToggleButton.SetBounds(pad, py, toggleW, btnH);
+            _quickKeyCancelButton.SetBounds(innerWidth - pad - actionW, py, actionW, btnH);
+            _quickKeySaveButton.SetBounds(_quickKeyCancelButton.Left - actionW - gap6, py, actionW, btnH);
+            py += btnH + pad;
 
-            _quickKeyPanel.SetBounds(OuterPad, y, innerWidth, py);
-            y = _quickKeyPanel.Bottom + SectionGap;
+            _quickKeyPanel.SetBounds(outerPad, y, innerWidth, py);
+            y = _quickKeyPanel.Bottom + sectionGap;
         }
 
-        // 3. Keys Manager Panel (optional)
+        // 4. Keys Manager Panel (optional)
         if (_keysManagerPanel.Visible)
         {
-            const int pad = 10;
-            const int labelW = 54;
-            const int clearW = 56;
+            int pad = S(10);
+            int labelW = S(56);
+            int clearW = S(58);
             int py = pad;
 
-            Control? mgrTitle = _keysManagerPanel.Controls["mgrTitle"];
-            mgrTitle?.SetBounds(pad, py, innerWidth - (pad * 2), 18);
-            py += 24;
+            int titleH = S(18);
+            _mgrTitleLabel.SetBounds(pad, py, innerWidth - (pad * 2), titleH);
+            py += titleH + gap6;
 
-            int inputWWithClear = innerWidth - (pad * 2) - labelW - clearW - 6;
+            int inputWWithClear = innerWidth - (pad * 2) - labelW - clearW - gap6;
             int inputWFull = innerWidth - (pad * 2) - labelW;
 
-            LayoutManagerRow(py, pad, labelW, inputWWithClear, clearW, 0, _mgrDeepLTextBox, _mgrDeepLClearButton);
-            py += 29;
-            LayoutManagerRow(py, pad, labelW, inputWWithClear, clearW, 1, _mgrAzureTextBox, _mgrAzureClearButton);
-            py += 29;
-            LayoutManagerRow(py, pad, labelW, inputWFull, 0, 2, _mgrAzureRegionTextBox, null);
-            py += 29;
-            LayoutManagerRow(py, pad, labelW, inputWWithClear, clearW, 3, _mgrMyMemoryEmailTextBox, _mgrMyMemoryClearButton);
-            py += 32;
+            py = LayoutManagerRow(py, pad, labelW, inputWWithClear, clearW, gap6, _lblDeepL, _mgrDeepLTextBox, _mgrDeepLClearButton);
+            py = LayoutManagerRow(py, pad, labelW, inputWWithClear, clearW, gap6, _lblAzure, _mgrAzureTextBox, _mgrAzureClearButton);
+            py = LayoutManagerRow(py, pad, labelW, inputWFull, 0, gap6, _lblRegion, _mgrAzureRegionTextBox, null);
+            py = LayoutManagerRow(py, pad, labelW, inputWWithClear, clearW, gap6, _lblEmail, _mgrMyMemoryEmailTextBox, _mgrMyMemoryClearButton);
+            py += S(2);
 
-            _mgrCloseButton.SetBounds(innerWidth - pad - 74, py, 74, 26);
-            _mgrSaveButton.SetBounds(_mgrCloseButton.Left - 80, py, 74, 26);
-            py += 26 + pad;
+            int mgrBtnW = S(74);
+            int mgrToggleW = S(112);
+            _mgrToggleKeysButton.SetBounds(pad, py, mgrToggleW, btnH);
+            _mgrCloseButton.SetBounds(innerWidth - pad - mgrBtnW, py, mgrBtnW, btnH);
+            _mgrSaveButton.SetBounds(_mgrCloseButton.Left - mgrBtnW - gap6, py, mgrBtnW, btnH);
+            py += btnH + pad;
 
-            _keysManagerPanel.SetBounds(OuterPad, y, innerWidth, py);
-            y = _keysManagerPanel.Bottom + SectionGap;
+            _keysManagerPanel.SetBounds(outerPad, y, innerWidth, py);
+            y = _keysManagerPanel.Bottom + sectionGap;
         }
 
-        // 4. Source TextBox
-        _sourceTextBox.SetBounds(OuterPad, y, innerWidth, 54);
-        y = _sourceTextBox.Bottom + SectionGap;
+        // 5. Source TextBox
+        _sourceTextBox.SetBounds(outerPad, y, innerWidth, S(54));
+        y = _sourceTextBox.Bottom + sectionGap;
 
-        // 5. Output TextBox
-        _outputTextBox.SetBounds(OuterPad, y, innerWidth, 98);
-        y = _outputTextBox.Bottom + SectionGap;
+        // 6. Output TextBox
+        _outputTextBox.SetBounds(outerPad, y, innerWidth, S(98));
+        y = _outputTextBox.Bottom + sectionGap;
 
-        // 6. Footer
-        _footerPanel.SetBounds(OuterPad, y, innerWidth, 28);
-        _copyButton.SetBounds(innerWidth - 78, 1, 78, 26);
-        _translateButton.SetBounds(_copyButton.Left - 80, 1, 74, 26);
-        _statusLabel.SetBounds(0, 2, _translateButton.Left - 8, 24);
-        y = _footerPanel.Bottom + OuterPad;
+        // 7. Footer
+        _footerPanel.SetBounds(outerPad, y, innerWidth, barH);
+        int copyW = S(78);
+        int translateW = S(74);
+        _copyButton.SetBounds(innerWidth - copyW, S(1), copyW, btnH);
+        _translateButton.SetBounds(_copyButton.Left - translateW - gap6, S(1), translateW, btnH);
+        _statusLabel.SetBounds(0, S(2), _translateButton.Left - S(8), S(24));
+        y = _footerPanel.Bottom + outerPad;
 
-        ClientSize = new Size(FormClientWidth, y);
+        ClientSize = new Size(formWidth, y);
         ResumeLayout(true);
         _sourceTextBox.RefreshScrollBars();
         _outputTextBox.RefreshScrollBars();
         Invalidate();
     }
 
-    private void LayoutManagerRow(
+    private int LayoutManagerRow(
         int py,
         int pad,
         int labelW,
         int inputW,
         int clearW,
-        int rowIndex,
+        int gap,
+        Label label,
         TextBox inputBox,
         Button? clearBtn)
     {
-        // Field labels were added sequentially right before their TextBoxes.
-        int labelControlIndex = rowIndex switch
-        {
-            0 => 1,
-            1 => 4,
-            2 => 7,
-            _ => 9
-        };
-
-        Control lbl = _keysManagerPanel.Controls[labelControlIndex];
-        lbl.SetBounds(pad, py + 3, labelW, 20);
-        inputBox.SetBounds(pad + labelW, py, inputW, 23);
+        int rowH = Math.Max(S(24), inputBox.PreferredHeight);
+        label.SetBounds(pad, py + Math.Max(0, (rowH - S(18)) / 2), labelW, S(18));
+        inputBox.SetBounds(pad + labelW, py, inputW, rowH);
 
         if (clearBtn is not null)
         {
-            clearBtn.SetBounds(inputBox.Right + 6, py, clearW, 23);
+            clearBtn.SetBounds(inputBox.Right + gap, py, clearW, rowH);
         }
+
+        return py + rowH + gap;
     }
 
     private void PositionNearAnchor(Point? anchorPoint)
@@ -1146,31 +1346,46 @@ public sealed class FloatingTranslatorForm : Form
         Point reference = anchorPoint ?? Cursor.Position;
         Screen screen = Screen.FromPoint(reference);
         Rectangle area = screen.WorkingArea;
+        int margin = S(8);
 
         int x = anchorPoint.HasValue
-            ? reference.X + 14
+            ? reference.X + S(14)
             : area.Left + ((area.Width - Width) / 2);
         int y = anchorPoint.HasValue
-            ? reference.Y + 18
+            ? reference.Y + S(18)
             : area.Top + ((area.Height - Height) / 2);
 
-        if (x + Width > area.Right - 8)
+        if (x + Width > area.Right - margin)
         {
-            x = area.Right - Width - 8;
+            x = area.Right - Width - margin;
         }
-        if (x < area.Left + 8)
+        if (x < area.Left + margin)
         {
-            x = area.Left + 8;
+            x = area.Left + margin;
         }
-        if (y + Height > area.Bottom - 8)
+        if (y + Height > area.Bottom - margin)
         {
-            y = anchorPoint.HasValue ? reference.Y - Height - 14 : area.Bottom - Height - 8;
+            y = anchorPoint.HasValue ? reference.Y - Height - S(14) : area.Bottom - Height - margin;
         }
-        if (y < area.Top + 8)
+        if (y < area.Top + margin)
         {
-            y = area.Top + 8;
+            y = area.Top + margin;
         }
 
+        Location = new Point(x, y);
+    }
+
+    private void ClampBoundsToWorkingArea()
+    {
+        if (!IsHandleCreated)
+        {
+            return;
+        }
+
+        Rectangle area = Screen.FromHandle(Handle).WorkingArea;
+        int margin = S(8);
+        int x = Math.Clamp(Left, area.Left + margin, Math.Max(area.Left + margin, area.Right - Width - margin));
+        int y = Math.Clamp(Top, area.Top + margin, Math.Max(area.Top + margin, area.Bottom - Height - margin));
         Location = new Point(x, y);
     }
 
@@ -1213,7 +1428,7 @@ public sealed class FloatingTranslatorForm : Form
         }
     }
 
-    private static Button CreateFlatButton(string text, Color backColor, Color hoverColor)
+    private Button CreateFlatButton(string text, Color backColor, Color hoverColor)
     {
         var button = new Button
         {
@@ -1223,7 +1438,7 @@ public sealed class FloatingTranslatorForm : Form
             ForeColor = TextPrimary,
             Cursor = Cursors.Hand,
             TabStop = true,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular)
+            Font = _fontSmall
         };
         button.FlatAppearance.BorderSize = 0;
         button.FlatAppearance.MouseOverBackColor = hoverColor;
@@ -1231,7 +1446,7 @@ public sealed class FloatingTranslatorForm : Form
         return button;
     }
 
-    private static TextBox CreateDarkTextBox(string placeholder)
+    private TextBox CreateDarkTextBox(string placeholder)
     {
         var textBox = new TextBox
         {
@@ -1239,7 +1454,7 @@ public sealed class FloatingTranslatorForm : Form
             BackColor = SurfaceColor,
             ForeColor = TextPrimary,
             PlaceholderText = placeholder,
-            Font = new Font("Segoe UI", 8.75f, FontStyle.Regular)
+            Font = _fontMedium
         };
         textBox.HandleCreated += (s, _) =>
         {
@@ -1251,13 +1466,13 @@ public sealed class FloatingTranslatorForm : Form
         return textBox;
     }
 
-    private static Label CreateFieldLabel(string text)
+    private Label CreateFieldLabel(string text)
     {
         return new Label
         {
             Text = text,
             ForeColor = TextMuted,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
+            Font = _fontSmall,
             AutoSize = false
         };
     }
@@ -1278,18 +1493,19 @@ public sealed class FloatingTranslatorForm : Form
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
+        float scale = btn.DeviceDpi / 96f;
         float cx = btn.Width / 2f;
         float cy = btn.Height / 2f;
 
-        using var pen = new Pen(TextPrimary, 1.5f)
+        using var pen = new Pen(TextPrimary, 1.5f * scale)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round
         };
 
-        // Icono minimalista de llave en diagonal
-        g.DrawEllipse(pen, cx - 5.5f, cy - 4.5f, 6.5f, 6.5f);
-        g.DrawLine(pen, cx + 0.5f, cy + 0.5f, cx + 5.5f, cy + 5.5f);
-        g.DrawLine(pen, cx + 3.5f, cy + 3.5f, cx + 5.5f, cy + 1.5f);
+        // Icono minimalista de llave en diagonal escalado por DPI
+        g.DrawEllipse(pen, cx - (5.5f * scale), cy - (4.5f * scale), 6.5f * scale, 6.5f * scale);
+        g.DrawLine(pen, cx + (0.5f * scale), cy + (0.5f * scale), cx + (5.5f * scale), cy + (5.5f * scale));
+        g.DrawLine(pen, cx + (3.5f * scale), cy + (3.5f * scale), cx + (5.5f * scale), cy + (1.5f * scale));
     }
 }

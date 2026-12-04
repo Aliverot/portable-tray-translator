@@ -6,7 +6,8 @@ public sealed record TranslationRequest(
     string Text,
     string SourceLanguage,
     string TargetLanguage,
-    bool IsAutoDetectedDirection = true);
+    bool IsAutoDetectedDirection = true,
+    string? PreferredFallbackTargetLanguage = null);
 
 public sealed record TranslationResult(
     string TranslatedText,

@@ -54,8 +54,11 @@ public sealed class DeepLTranslateProvider : ITranslationProvider
         }
 
         string payload = JsonSerializer.Serialize(bodyObj);
+        string endpoint = apiKey.EndsWith(":fx", StringComparison.OrdinalIgnoreCase)
+            ? "https://api-free.deepl.com/v2/translate"
+            : "https://api.deepl.com/v2/translate";
 
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "https://api-free.deepl.com/v2/translate");
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint);
         httpRequest.Headers.TryAddWithoutValidation("Authorization", $"DeepL-Auth-Key {apiKey}");
         httpRequest.Content = new StringContent(payload, Encoding.UTF8, "application/json");
 

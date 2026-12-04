@@ -6,7 +6,8 @@ namespace TraductorRapido.UI;
 
 /// <summary>
 /// Cuadro de texto multilínea con tema oscuro nativo (uxtheme.dll) que muestra la barra
-/// de desplazamiento vertical únicamente cuando el contenido supera la altura visible.
+/// de desplazamiento vertical únicamente cuando el contenido supera la altura visible,
+/// sin recrear el handle ni perder el historial de Ctrl+Z.
 /// </summary>
 internal sealed class DarkScrollTextBox : TextBox
 {
@@ -16,7 +17,7 @@ internal sealed class DarkScrollTextBox : TextBox
     {
         Multiline = true;
         WordWrap = true;
-        ScrollBars = ScrollBars.None;
+        ScrollBars = ScrollBars.Vertical;
         BorderStyle = BorderStyle.FixedSingle;
     }
 
@@ -63,37 +64,12 @@ internal sealed class DarkScrollTextBox : TextBox
             bool needsScroll = false;
             if (!string.IsNullOrEmpty(Text))
             {
-                int textWidth = Math.Max(16, Width - 10);
-                Size measured = TextRenderer.MeasureText(
-                    Text,
-                    Font,
-                    new Size(textWidth, int.MaxValue),
-                    TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-
                 int lineCount = (int)NativeMethods.SendMessage(Handle, NativeMethods.EM_GETLINECOUNT, 0, 0);
                 int innerHeight = Math.Max(1, ClientSize.Height - 2);
-                needsScroll = measured.Height > innerHeight || (lineCount * Font.Height) > innerHeight;
+                needsScroll = (lineCount * Font.Height) > innerHeight;
             }
 
-            ScrollBars desired = needsScroll ? ScrollBars.Vertical : ScrollBars.None;
-            if (ScrollBars != desired)
-            {
-                int selStart = SelectionStart;
-                int selLen = SelectionLength;
-                bool wasFocused = Focused;
-
-                ScrollBars = desired;
-
-                int safeStart = Math.Min(selStart, TextLength);
-                int safeLen = Math.Min(selLen, TextLength - safeStart);
-                SelectionStart = safeStart;
-                SelectionLength = safeLen;
-
-                if (wasFocused && !Focused)
-                {
-                    Focus();
-                }
-            }
+            _ = NativeMethods.ShowScrollBar(Handle, NativeMethods.SB_VERT, needsScroll);
         }
         finally
         {
@@ -103,7 +79,8 @@ internal sealed class DarkScrollTextBox : TextBox
 }
 
 /// <summary>
-/// ComboBox oscuro con pintado personalizado ligero en WM_PAINT y lista desplegable temática.
+/// ComboBox oscuro con pintado personalizado sin parpadeo (double-buffered OnPaint),
+/// escalado High-DPI y lista desplegable temática.
 /// </summary>
 internal sealed class DarkComboBox : ComboBox
 {
@@ -119,19 +96,37 @@ internal sealed class DarkComboBox : ComboBox
 
     public DarkComboBox()
     {
+        SetStyle(
+            ControlStyles.UserPaint |
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw,
+            true);
+
         DropDownStyle = ComboBoxStyle.DropDownList;
         DrawMode = DrawMode.OwnerDrawFixed;
         FlatStyle = FlatStyle.Flat;
         IntegralHeight = false;
         MaxDropDownItems = 12;
-        ItemHeight = 20;
         BackColor = SurfaceColor;
         ForeColor = TextColor;
+        ApplyDpiScale();
+    }
+
+    public void ApplyDpiScale()
+    {
+        float scale = DeviceDpi / 96f;
+        int targetItemHeight = Math.Max(16, (int)Math.Round(20f * scale));
+        if (ItemHeight != targetItemHeight)
+        {
+            ItemHeight = targetItemHeight;
+        }
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        ApplyDpiScale();
         _ = NativeMethods.SetWindowTheme(Handle, "DarkMode_Explorer", null);
 
         var info = new NativeMethods.COMBOBOXINFO
@@ -142,6 +137,13 @@ internal sealed class DarkComboBox : ComboBox
         {
             _ = NativeMethods.SetWindowTheme(info.hwndList, "DarkMode_Explorer", null);
         }
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        ApplyDpiScale();
+        Invalidate();
     }
 
     protected override void OnDrawItem(DrawItemEventArgs e)
@@ -160,8 +162,17 @@ internal sealed class DarkComboBox : ComboBox
             e.Graphics.FillRectangle(bgBrush, e.Bounds);
         }
 
+        float scale = DeviceDpi / 96f;
+        int padLeft = (int)Math.Round(6f * scale);
+        int padHorizontal = (int)Math.Round(10f * scale);
+
         string text = GetItemText(Items[e.Index]) ?? string.Empty;
-        var textRect = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 10), e.Bounds.Height);
+        var textRect = new Rectangle(
+            e.Bounds.X + padLeft,
+            e.Bounds.Y,
+            Math.Max(0, e.Bounds.Width - padHorizontal),
+            e.Bounds.Height);
+
         TextRenderer.DrawText(
             e.Graphics,
             text,
@@ -169,6 +180,67 @@ internal sealed class DarkComboBox : ComboBox
             textRect,
             TextColor,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (Width <= 2 || Height <= 2)
+        {
+            return;
+        }
+
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        float scale = DeviceDpi / 96f;
+        Color fill = (_isHovered || DroppedDown) ? HoverSurfaceColor : SurfaceColor;
+        using (var bgBrush = new SolidBrush(fill))
+        {
+            g.FillRectangle(bgBrush, 0, 0, Width, Height);
+        }
+
+        if (SelectedIndex >= 0 && SelectedIndex < Items.Count)
+        {
+            int padLeft = (int)Math.Round(7f * scale);
+            int padRight = (int)Math.Round(26f * scale);
+            string text = GetItemText(Items[SelectedIndex]) ?? string.Empty;
+            var textRect = new Rectangle(padLeft, 0, Math.Max(0, Width - padRight), Height);
+            TextRenderer.DrawText(
+                g,
+                text,
+                Font,
+                textRect,
+                TextColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+
+        float cx = Width - (12f * scale);
+        float cy = Height / 2f;
+        float halfW = 3.5f * scale;
+        float upY = 1.5f * scale;
+        float downY = 2f * scale;
+        float arrowThickness = 1.5f * scale;
+
+        Color arrow = (_isHovered || DroppedDown) ? TextColor : ArrowColor;
+        using (var arrowPen = new Pen(arrow, arrowThickness)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        })
+        {
+            g.DrawLines(
+                arrowPen,
+                [
+                    new PointF(cx - halfW, cy - upY),
+                    new PointF(cx, cy + downY),
+                    new PointF(cx + halfW, cy - upY)
+                ]);
+        }
+
+        Color border = (Focused || DroppedDown) ? FocusBorderColor : BorderColor;
+        using var borderPen = new Pen(border, 1f);
+        g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -213,68 +285,5 @@ internal sealed class DarkComboBox : ComboBox
     {
         base.OnSelectedIndexChanged(e);
         Invalidate();
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        base.WndProc(ref m);
-
-        if (m.Msg == NativeMethods.WM_PAINT)
-        {
-            PaintCustomControl();
-        }
-    }
-
-    private void PaintCustomControl()
-    {
-        if (!IsHandleCreated || Width <= 2 || Height <= 2)
-        {
-            return;
-        }
-
-        using Graphics g = Graphics.FromHwnd(Handle);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        Color fill = (_isHovered || DroppedDown) ? HoverSurfaceColor : SurfaceColor;
-        using (var bgBrush = new SolidBrush(fill))
-        {
-            g.FillRectangle(bgBrush, 0, 0, Width, Height);
-        }
-
-        if (SelectedIndex >= 0 && SelectedIndex < Items.Count)
-        {
-            string text = GetItemText(Items[SelectedIndex]) ?? string.Empty;
-            var textRect = new Rectangle(7, 0, Math.Max(0, Width - 26), Height);
-            TextRenderer.DrawText(
-                g,
-                text,
-                Font,
-                textRect,
-                TextColor,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-        }
-
-        float cx = Width - 12f;
-        float cy = Height / 2f;
-        Color arrow = (_isHovered || DroppedDown) ? TextColor : ArrowColor;
-        using (var arrowPen = new Pen(arrow, 1.5f)
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round,
-            LineJoin = LineJoin.Round
-        })
-        {
-            g.DrawLines(
-                arrowPen,
-                [
-                    new PointF(cx - 3.5f, cy - 1.5f),
-                    new PointF(cx, cy + 2f),
-                    new PointF(cx + 3.5f, cy - 1.5f)
-                ]);
-        }
-
-        Color border = (Focused || DroppedDown) ? FocusBorderColor : BorderColor;
-        using var borderPen = new Pen(border, 1f);
-        g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
     }
 }

@@ -90,4 +90,17 @@ public static class ProviderModeHelper
     }
 
     public static ProviderMode FromDisplayLabel(string? label) => FromConfigKey(label);
+
+    public static int IndexOf(ProviderMode mode)
+    {
+        for (int i = 0; i < AllModes.Count; i++)
+        {
+            if (AllModes[i] == mode)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
 }

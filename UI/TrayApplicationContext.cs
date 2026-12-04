@@ -1,3 +1,4 @@
+using System.Net;
 using TraductorRapido.Interop;
 using TraductorRapido.Services;
 
@@ -16,15 +17,28 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly FloatingTranslatorForm _translatorForm;
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon _trayIcon;
+    private readonly Font _boldMenuFont;
+    private readonly SynchronizationContext _uiSyncContext;
+    private readonly CancellationTokenSource _shutdownCts = new();
+
+    private bool _isHandlingHotkey;
     private bool _disposed;
 
     public TrayApplicationContext()
     {
-        _httpClient = new HttpClient
+        var handler = new SocketsHttpHandler
         {
-            Timeout = Timeout.InfiniteTimeSpan
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+            AutomaticDecompression = DecompressionMethods.All
         };
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("TraductorRapido/1.0");
+
+        _httpClient = new HttpClient(handler, disposeHandler: true)
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+            MaxResponseContentBufferSize = 2 * 1024 * 1024
+        };
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("TraductorRapido/1.1");
 
         _configService = new ConfigService();
         _ = _configService.Load();
@@ -33,15 +47,22 @@ public sealed class TrayApplicationContext : ApplicationContext
         _captureService = new SelectionCaptureService();
         _translatorForm = new FloatingTranslatorForm(_configService, _translationService);
 
+        if (SynchronizationContext.Current is null)
+        {
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        }
+        _uiSyncContext = SynchronizationContext.Current!;
+
         _hotkeyWindow = new GlobalHotkeyWindow();
         _hotkeyWindow.HotkeyPressed += OnGlobalHotkeyPressed;
 
         _trayIcon = TrayIconFactory.CreateTrayIcon();
 
         var menu = new ContextMenuStrip();
+        _boldMenuFont = new Font(menu.Font, FontStyle.Bold);
         var openItem = new ToolStripMenuItem("Abrir")
         {
-            Font = new Font(menu.Font, FontStyle.Bold)
+            Font = _boldMenuFont
         };
         openItem.Click += (_, _) => OpenManualTranslator();
 
@@ -71,22 +92,88 @@ public sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    public void RequestActivateFromExternalInstance()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_translatorForm.IsHandleCreated && !_translatorForm.IsDisposed)
+            {
+                _translatorForm.BeginInvoke(OpenManualTranslator);
+            }
+            else
+            {
+                _uiSyncContext.Post(_ => OpenManualTranslator(), null);
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignorar si la aplicación se está cerrando.
+        }
+        catch (InvalidOperationException)
+        {
+            // Ignorar si el bucle de mensajes ya terminó.
+        }
+    }
+
     private void OpenManualTranslator()
     {
+        if (_disposed || _translatorForm.IsDisposed)
+        {
+            return;
+        }
+
         _translatorForm.ShowAndTranslate(capturedText: null, anchorPoint: null);
     }
 
     private async void OnGlobalHotkeyPressed(object? sender, EventArgs e)
     {
+        if (_disposed || _isHandlingHotkey || _translatorForm.IsDisposed)
+        {
+            return;
+        }
+
+        _isHandlingHotkey = true;
         try
         {
             Point cursorPos = Cursor.Position;
-            string? captured = await _captureService.CaptureSelectedTextAsync().ConfigureAwait(true);
-            _translatorForm.ShowAndTranslate(captured, cursorPos);
+            SelectionCaptureResult captureResult = await _captureService
+                .CaptureSelectedTextAsync(_shutdownCts.Token)
+                .ConfigureAwait(true);
+
+            if (_disposed || _translatorForm.IsDisposed)
+            {
+                return;
+            }
+
+            _translatorForm.ShowAndTranslate(captureResult, cursorPos);
         }
-        catch
+        catch (OperationCanceledException)
         {
-            _translatorForm.ShowAndTranslate(null, Cursor.Position);
+            // Cancelado limpiamente al cerrar la aplicación.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Liberado durante el cierre.
+        }
+        catch (Exception)
+        {
+            if (_disposed || _translatorForm.IsDisposed)
+            {
+                return;
+            }
+
+            _translatorForm.ShowAndTranslate(
+                new SelectionCaptureResult(null, CaptureOutcome.NoSelection),
+                Cursor.Position);
+        }
+        finally
+        {
+            _isHandlingHotkey = false;
         }
     }
 
@@ -101,16 +188,20 @@ public sealed class TrayApplicationContext : ApplicationContext
         if (!_disposed && disposing)
         {
             _disposed = true;
+            _shutdownCts.Cancel();
+
             _hotkeyWindow.HotkeyPressed -= OnGlobalHotkeyPressed;
             _hotkeyWindow.Dispose();
 
             _notifyIcon.Visible = false;
             _notifyIcon.ContextMenuStrip?.Dispose();
             _notifyIcon.Dispose();
+            _boldMenuFont.Dispose();
             _trayIcon.Dispose();
 
             _translatorForm.Dispose();
             _httpClient.Dispose();
+            _shutdownCts.Dispose();
         }
 
         base.Dispose(disposing);

@@ -1,6 +1,6 @@
 bin/
 obj/
-publish*/
+/publish*/
 .vs/
 .vscode/
 *.user
@@ -8,3 +8,4 @@ publish*/
 *.pdb
 config.json
 config.json.tmp
+*.corrupt.bak

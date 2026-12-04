@@ -29,10 +29,8 @@ public sealed class GoogleTranslateProvider : ITranslationProvider
     {
         string sl = LanguageCatalog.ToGoogleCode(request.SourceLanguage);
         string tl = LanguageCatalog.ToGoogleCode(request.TargetLanguage);
-        string url =
-            $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t&q={Uri.EscapeDataString(request.Text)}";
 
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Get, url);
+        using HttpRequestMessage httpRequest = CreateHttpRequest(sl, tl, request.Text);
         string json = await ProviderHttpHelper.SendAndReadStringAsync(
             _httpClient,
             httpRequest,
@@ -87,5 +85,23 @@ public sealed class GoogleTranslateProvider : ITranslationProvider
         {
             throw new TranslationProviderException(DisplayName, ProviderFailureKind.InvalidResponse, "JSON inválido de Google.", null, ex);
         }
+    }
+
+    private static HttpRequestMessage CreateHttpRequest(string sl, string tl, string text)
+    {
+        const int maxGetLength = 1200;
+        string baseUrl =
+            $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t";
+
+        if (text.Length <= maxGetLength)
+        {
+            return new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}&q={Uri.EscapeDataString(text)}");
+        }
+
+        var postRequest = new HttpRequestMessage(HttpMethod.Post, baseUrl)
+        {
+            Content = new FormUrlEncodedContent([new KeyValuePair<string, string>("q", text)])
+        };
+        return postRequest;
     }
 }

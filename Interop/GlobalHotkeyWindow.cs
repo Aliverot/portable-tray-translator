@@ -28,7 +28,7 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HotkeyId)
+        if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam == (nint)HotkeyId)
         {
             HotkeyPressed?.Invoke(this, EventArgs.Empty);
             return;

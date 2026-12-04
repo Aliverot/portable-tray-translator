@@ -28,8 +28,13 @@ public sealed class LingvaTranslateProvider : ITranslationProvider
     {
         string source = LanguageCatalog.ToLingvaCode(request.SourceLanguage);
         string target = LanguageCatalog.ToLingvaCode(request.TargetLanguage);
+
+        bool hasSlash = request.Text.Contains('/');
+        bool hadFullWidthSlash = request.Text.Contains('\uFF0F');
+        string safeText = hasSlash ? request.Text.Replace('/', '\uFF0F') : request.Text;
+
         string url =
-            $"https://lingva.ml/api/v1/{Uri.EscapeDataString(source)}/{Uri.EscapeDataString(target)}/{Uri.EscapeDataString(request.Text)}";
+            $"https://lingva.ml/api/v1/{Uri.EscapeDataString(source)}/{Uri.EscapeDataString(target)}/{Uri.EscapeDataString(safeText)}";
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Get, url);
         string json = await ProviderHttpHelper.SendAndReadStringAsync(
@@ -59,12 +64,26 @@ public sealed class LingvaTranslateProvider : ITranslationProvider
             }
 
             string translated = (translationElem.GetString() ?? string.Empty).Trim();
+            if (hasSlash && !hadFullWidthSlash)
+            {
+                translated = translated.Replace('\uFF0F', '/');
+            }
+
             if (string.IsNullOrWhiteSpace(translated))
             {
                 throw new TranslationProviderException(DisplayName, ProviderFailureKind.InvalidResponse, "Traducción vacía.");
             }
 
-            return new TranslationResult(translated, DisplayName, request.SourceLanguage, request.TargetLanguage);
+            string detected = request.SourceLanguage;
+            if (root.TryGetProperty("info", out JsonElement infoElem) &&
+                infoElem.ValueKind == JsonValueKind.Object &&
+                infoElem.TryGetProperty("detectedSource", out JsonElement detElem) &&
+                detElem.ValueKind == JsonValueKind.String)
+            {
+                detected = ProviderHttpHelper.NormalizeLanguageCode(detElem.GetString(), request.SourceLanguage);
+            }
+
+            return new TranslationResult(translated, DisplayName, detected, request.TargetLanguage);
         }
         catch (JsonException ex)
         {

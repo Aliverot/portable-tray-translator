@@ -69,10 +69,15 @@ internal static class ProviderHttpHelper
                 ? "Límite de cuota alcanzado (HTTP 456)."
                 : "Demasiadas peticiones (HTTP 429).";
         }
-        else if (code == 401 || (code == 403 && treat403AsAuthError))
+        else if (code == 401)
         {
             kind = ProviderFailureKind.AuthenticationError;
-            reason = $"API key inválida o sin permisos (HTTP {code}).";
+            reason = "API key inválida o sin permisos (HTTP 401).";
+        }
+        else if (code == 403 && treat403AsAuthError)
+        {
+            kind = ProviderFailureKind.AuthenticationError;
+            reason = "API key/región inválida, sin permisos o cuota agotada (HTTP 403).";
         }
         else if (code == 403)
         {

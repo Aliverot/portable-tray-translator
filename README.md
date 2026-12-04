@@ -1,16 +1,17 @@
-# Portable Tray Translator (`TraductorRapido`)
+# Portable Tray Translator (`TraductorRapido` v1.1.0)
 
-Aplicación de escritorio ultra ligera y portable para Windows en C# (`.NET 8`, `WinForms`), diseñada para ejecutarse en segundo plano desde la bandeja del sistema (*System Tray*) y traducir texto seleccionado al instante mediante `Ctrl + Shift + T` entre **95+ idiomas** (filtrados dinámicamente según la API elegida), con soporte multi-motor en la nube y respaldo automático (*fallback*).
+Aplicación de escritorio ultra ligera y portable para Windows en C# (`.NET 8`, `WinForms`), diseñada para ejecutarse en segundo plano desde la bandeja del sistema (*System Tray*) y traducir texto seleccionado al instante mediante `Ctrl + Shift + T` entre **95+ idiomas** (filtrados dinámicamente según la API elegida), con captura híbrida **Windows UI Automation + portapapeles seguro**, caché LRU en memoria y respaldo automático (*fallback*) entre 5 motores en la nube.
 
 ---
 
 ## 1. Contexto y objetivo
 
 El objetivo del proyecto es contar con un traductor rápido multi-idioma (con detección automática e intercambio inteligente) con estas características:
-- **Cero dependencias externas (0 paquetes NuGet)**: usa únicamente APIs estándar de .NET (`System.Net.Http`, `System.Text.Json`, `WinForms`) y P/Invoke nativo de Windows (`user32.dll`, `dwmapi.dll`, `uxtheme.dll`, `kernel32.dll`).
-- **Portable y de un solo archivo (`PublishSingleFile`)**: genera un único ejecutable `TraductorRapido.exe` (~275 KB dependiente del runtime `.NET 8 Desktop`, o compilable como *self-contained*).
-- **Configuración portable**: guarda preferencias y claves API opcionales en `config.json` junto al ejecutable.
-- **Resiliencia en la nube**: 5 proveedores implementados bajo `ITranslationProvider` con prioridad automática y salto transparente cuando un motor falla o agota cuota.
+- **Cero dependencias externas en la app principal (0 `<PackageReference>`)**: usa únicamente BCL de `.NET 8`, `WinForms` y APIs nativas Win32/COM (`UIAutomationCore.dll`, `user32.dll`, `advapi32.dll`, `dwmapi.dll`, `uxtheme.dll`, `kernel32.dll`).
+- **Portable y de un solo archivo (`PublishSingleFile`)**: compilable como ejecutable portable ligero (`win-x64-lite`, dependiente de `.NET 8 Desktop Runtime`) o autocontenido (`win-x64-standalone`, sin requisitos previos).
+- **Captura segura de selección**: prioriza *Windows UI Automation* (`IUIAutomation` `TextPattern` en hilo MTA con timeout corto) sin tocar el portapapeles ni enviar teclas; recurre a `SendInput(Ctrl+C)` solo como respaldo excluyendo terminales/consolas (para nunca enviar `SIGINT` `^C`), detectando ventanas elevadas (UIPI), preservando múltiples formatos del portapapeles y excluyendo la restauración del historial `Win + V`.
+- **Configuración portable y resiliente**: guarda preferencias y claves API opcionales en `config.json` junto al ejecutable (con ocultamiento visual `UseSystemPasswordChar` y botón mostrar/ocultar en la UI), caché por timestamp y respaldo automático `.corrupt.bak` sin sobrescritura destructiva ante JSON dañado o bloqueos transitorios.
+- **Resiliencia en la nube**: 5 proveedores implementados bajo `ITranslationProvider` con prioridad automática, caché LRU de 64 entradas, presupuesto máximo de tiempo global y salto transparente cuando un motor falla o agota cuota.
 
 ---
 
@@ -18,13 +19,14 @@ El objetivo del proyecto es contar con un traductor rápido multi-idioma (con de
 
 | Aspecto | Implementación |
 | :--- | :--- |
-| **Lenguaje / Runtime** | C# (`Nullable=enable`, `ImplicitUsings=enable`), `net8.0-windows` (compilado con SDK .NET `9.0.305` usando packs `8.0.20`). |
-| **Interfaz gráfica** | Windows Forms (`UseWindowsForms=true`, `ApplicationHighDpiMode=PerMonitorV2`), ventana sin bordes oscura con sombra (`CS_DROPSHADOW`), bordes redondeados en Windows 11 (`DwmSetWindowAttribute`), barras de desplazamiento oscuras bajo demanda (`SetWindowTheme(..., "DarkMode_Explorer", null)` desde `uxtheme.dll`) y `ComboBox` con pintado personalizado en `WM_PAINT`. |
-| **Instancia única** | `Mutex` (`Local\TraductorRapido_SingleInstance_Mutex`) en `Program.cs`. |
-| **Atajo global** | Ventana oculta `NativeWindow` (`GlobalHotkeyWindow`) que registra `Ctrl + Shift + T` con `RegisterHotKey` (`MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT`). |
-| **Captura de selección** | `SelectionCaptureService` espera la liberación de teclas modificadoras (`GetAsyncKeyState`), respalda el portapapeles actual, inyecta `Ctrl + C` con `SendInput` (estructura `INPUT` completa de 40 bytes segura para `x64`), detecta el cambio con `GetClipboardSequenceNumber()`, lee Unicode y restaura el portapapeles previo. |
-| **Rutas portables** | `ConfigService` resuelve la carpeta del `.exe` con `Environment.ProcessPath` (evitando `Assembly.Location`, que queda vacío en `PublishSingleFile`) y escribe `config.json` de forma atómica. |
-| **Publicación** | `PublishSingleFile=true`, `IncludeNativeLibrariesForSelfExtract=true`, `SelfContained=false` por defecto, `DebugType=none` en `Release`. |
+| **Lenguaje / Runtime** | C# (`Nullable=enable`, `ImplicitUsings=enable`), `net8.0-windows`, versión `1.1.0`. |
+| **Interfaz gráfica** | Windows Forms (`UseWindowsForms=true`, `ApplicationHighDpiMode=PerMonitorV2`, `AutoScaleMode=None` con escalado manual por `DeviceDpi / 96f` y fuentes compartidas en `GraphicsUnit.Pixel`), ventana oscura con sombra (`CS_DROPSHADOW`), bordes redondeados en Windows 11 (`DwmSetWindowAttribute`), `DarkScrollTextBox` con `ShowScrollBar` sin recrear handle (preserva `Ctrl + Z`) y `DarkComboBox` con doble búfer en `OnPaint`. |
+| **Instancia única** | `Mutex` (`Local\TraductorRapido_SingleInstance_Mutex`) + `EventWaitHandle` (`Local\TraductorRapido_ActivateEvent`) para activar la ventana principal si se lanza una segunda instancia. |
+| **Atajo global** | Ventana oculta `NativeWindow` (`GlobalHotkeyWindow`) que registra `Ctrl + Shift + T` con `RegisterHotKey` (`MOD_CONTROL \| MOD_SHIFT \| MOD_NOREPEAT`) y comparación segura `WParam == (nint)HotkeyId`. |
+| **Captura híbrida** | `UiAutomationCapture` (COM nativo `CUIAutomation8`/`CUIAutomation` en hilo MTA con timeout de 180 ms) + respaldo en `SelectionCaptureService` con protección de consolas (`ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS`, `mintty`, `PuTTY`, `WezTerm`, `Alacritty`), detección de elevación UIPI, respaldo multi-formato del portapapeles y exclusión de `Win + V`. |
+| **Red y caché** | `SocketsHttpHandler` (`PooledConnectionLifetime=2m`, `ConnectTimeout=4s`, descompresión automática), límite de búfer de 2 MB, timeout por proveedor de 10 s, presupuesto global de 22 s y caché LRU (`TranslationCache`, 64 entradas). |
+| **Rutas portables** | `ConfigService` resuelve la carpeta del `.exe` con `Environment.ProcessPath`, cachea por timestamp devolviendo `.Clone()`, tolera bloqueos `IOException` sin sobrescribir y respalda archivos corruptos en `config.json.corrupt.bak`. |
+| **Publicación y pruebas** | Solución `TraductorRapido.sln` con `tests/TraductorRapido.Tests` (xUnit) y perfiles `win-x64-lite` / `win-x64-standalone` (`PublishSingleFile` condicionado a `RuntimeIdentifier != ''`). |
 
 ---
 
@@ -32,80 +34,101 @@ El objetivo del proyecto es contar con un traductor rápido multi-idioma (con de
 
 ```text
 Traductor/
-├── TraductorRapido.csproj               # Proyecto WinForms .NET 8 sin PackageReference, PublishSingleFile
-├── Program.cs                           # Punto de entrada [STAThread] con Mutex de instancia única
+├── TraductorRapido.sln                  # Solución principal (app + suite de pruebas)
+├── TraductorRapido.csproj               # Proyecto WinForms .NET 8 (0 PackageReference, ApplicationIcon)
+├── Program.cs                           # Punto de entrada [STAThread], Mutex, EventWaitHandle y manejadores globales
+├── Assets/
+│   └── app.ico                          # Ícono multi-tamaño (16x16, 32x32, 48x48) del ejecutable
+├── Properties/
+│   └── PublishProfiles/
+│       ├── win-x64-lite.pubxml          # Perfil portable ligero (SelfContained=false, SingleFile)
+│       └── win-x64-standalone.pubxml    # Perfil autocontenido (SelfContained=true, SingleFile comprimido)
 ├── Models/
-│   ├── AppConfig.cs                     # Modelo serializable a config.json (SelectedProvider, idiomas, claves, región, correo)
+│   ├── AppConfig.cs                     # Modelo serializable a config.json con normalización canónica
 │   ├── LanguageCatalog.cs               # Catálogo de ~100+ idiomas y mapeo de códigos por proveedor
-│   ├── ProviderMode.cs                  # Enum ProviderMode y mapeo a etiquetas del ComboBox / IDs
+│   ├── ProviderMode.cs                  # Enum ProviderMode, mapeo de etiquetas/IDs e IndexOf
 │   └── TranslationModels.cs             # TranslationRequest, TranslationResult, ProviderFailureKind y excepciones
 ├── Services/
-│   ├── ConfigService.cs                 # Lectura y guardado atómico portable de config.json
-│   ├── LanguageDetector.cs              # Detector heurístico multi-idioma (escritura Unicode + pistas latinas)
-│   └── TranslationService.cs            # Orquestador multi-motor con filtro por idiomas soportados, fallback y autocorrección
+│   ├── ConfigService.cs                 # Carga con caché por timestamp, respaldo .corrupt.bak y guardado atómico
+│   ├── LanguageDetector.cs              # Detector heurístico en pase único (scripts Unicode proporcionales + pistas latinas)
+│   ├── TranslationCache.cs              # Caché LRU thread-safe en memoria (64 entradas)
+│   └── TranslationService.cs            # Orquestador multi-motor con cortocircuito local, caché, fallback y presupuesto global
 ├── Providers/
 │   ├── ITranslationProvider.cs          # Contrato común de motores de traducción
 │   ├── ProviderHttpHelper.cs            # Envío HTTP, clasificación de errores (429/456/403/401/5xx) y normalización
-│   ├── GoogleTranslateProvider.cs       # 1. Google Translate (sin clave)
-│   ├── MyMemoryTranslateProvider.cs     # 2. MyMemory (sin clave, &de={email} opcional)
-│   ├── LingvaTranslateProvider.cs       # 3. Lingva Translate (sin clave)
-│   ├── DeepLTranslateProvider.cs        # 4. DeepL API Free (clave opcional)
-│   └── AzureTranslateProvider.cs        # 5. Azure AI Translator (clave y región opcionales)
+│   ├── GoogleTranslateProvider.cs       # 1. Google Translate (sin clave, GET <= 1200 chars / POST > 1200 chars)
+│   ├── MyMemoryTranslateProvider.cs     # 2. MyMemory (sin clave, &de={email} opcional, validación previa de 500 bytes UTF-8)
+│   ├── LingvaTranslateProvider.cs       # 3. Lingva Translate (sin clave, soporte de '/' vía '／' y detectedSource)
+│   ├── DeepLTranslateProvider.cs        # 4. DeepL API Free (:fx) y Pro (clave opcional)
+│   └── AzureTranslateProvider.cs        # 5. Azure AI Translator (clave y región opcionales, HTTP 403 como auth)
 ├── Interop/
-│   ├── NativeMethods.cs                 # Declaraciones P/Invoke (user32.dll, dwmapi.dll, uxtheme.dll, kernel32.dll)
-│   ├── GlobalHotkeyWindow.cs            # Registro y recepción de WM_HOTKEY para Ctrl+Shift+T
-│   └── SelectionCaptureService.cs       # Captura segura de texto seleccionado y restauración del portapapeles
-└── UI/
-    ├── DarkControls.cs                  # DarkScrollTextBox (scroll condicional + DarkMode_Explorer) y DarkComboBox (WM_PAINT)
-    ├── TrayIconFactory.cs               # Generación en memoria del ícono de bandeja (GDI+)
-    ├── TrayApplicationContext.cs        # Ícono en System Tray (menú Abrir / Salir) y coordinador del atajo
-    └── FloatingTranslatorForm.cs        # Ventana flotante minimalista, selector de motor y paneles inline de API keys
+│   ├── NativeMethods.cs                 # Declaraciones P/Invoke (user32, advapi32, dwmapi, uxtheme, kernel32)
+│   ├── GlobalHotkeyWindow.cs            # Registro y recepción segura x64 de WM_HOTKEY para Ctrl+Shift+T
+│   ├── UiAutomationCapture.cs           # Captura nativa COM (IUIAutomation TextPattern) en hilo MTA con timeout
+│   └── SelectionCaptureService.cs       # Orquestador UIA + Ctrl+C con protección de consolas, UIPI y portapapeles sin Win+V
+├── UI/
+│   ├── DarkControls.cs                  # DarkScrollTextBox (ShowScrollBar + Ctrl+Z) y DarkComboBox (OnPaint + High-DPI)
+│   ├── TrayIconFactory.cs               # Generación adaptativa a SmallIconSize / IconSize en memoria
+│   ├── TrayApplicationContext.cs        # Bandeja del sistema, SocketsHttpHandler, control de reentrada y ciclo de vida
+│   └── FloatingTranslatorForm.cs        # Ventana flotante PerMonitorV2, claves ocultables y fuentes compartidas
+└── tests/
+    └── TraductorRapido.Tests/           # Suite xUnit (Config, Detector, Catálogo, Proveedores, Servicio y UI STA)
 ```
 
 ---
 
 ## 4. Motores de traducción y respaldo automático (`Fallback`)
 
-### Orden de prioridad (`ITranslationProvider`)
-
 1. **Google** (`GoogleTranslateProvider`) — Sin clave:
-   - `GET https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={target}&dt=t&q={text}`
-   - Concatena todos los segmentos devueltos en el JSON y, si la dirección se detectó automáticamente y Google detecta el idioma opuesto al supuesto, invierte y reconsulta una vez.
+   - `GET` hasta 1200 caracteres y `POST` (`FormUrlEncodedContent`) para textos largos.
 2. **MyMemory** (`MyMemoryTranslateProvider`) — Sin clave:
-   - `GET https://api.mymemory.translated.net/get?q={text}&langpair={source}|{target}`
-   - Si existe `myMemoryEmail` en `config.json`, añade `&de={email}` para ampliar el límite diario.
-   - Decodifica entidades HTML y detecta límites de cuota aunque la API responda con HTTP `200` (`quotaFinished`, `responseStatus` numérico o string `429`/`403`, o mensajes `MYMEMORY WARNING:` / `QUERY LENGTH LIMIT EXCEEDED`).
+   - Valida el límite de 500 bytes UTF-8 localmente antes de llamar a red y añade `&de={email}` si está configurado.
 3. **Lingva** (`LingvaTranslateProvider`) — Sin clave:
-   - `GET https://lingva.ml/api/v1/{source}/{target}/{text}`
+   - Reemplaza `'/'` por `'／'` (`\uFF0F`) en la ruta para evitar `404` en URLs/fechas, restaura `'/'` en la salida y lee `info.detectedSource`.
 4. **DeepL** (`DeepLTranslateProvider`) — Con clave opcional:
-   - `POST https://api-free.deepl.com/v2/translate` con cabecera `Authorization: DeepL-Auth-Key {apiKey}`.
-   - Mapea `"en"` de destino a `"EN-US"` (requerido por DeepL v2) y `"es"` a `"ES"`.
+   - Selecciona automáticamente `https://api-free.deepl.com/v2/translate` para claves terminadas en `:fx` y `https://api.deepl.com/v2/translate` para claves Pro.
 5. **Azure** (`AzureTranslateProvider`) — Con clave opcional:
-   - `POST https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to={target}` con cabecera `Ocp-Apim-Subscription-Key: {apiKey}` (y `Ocp-Apim-Subscription-Region` si se configura).
-
-### Modos del selector (`ComboBox`) y reglas de respaldo
-
-Opciones disponibles en la ventana flotante:
-- `"Auto (Sin clave primero)"`
-- `"Google"`
-- `"MyMemory"`
-- `"Lingva"`
-- `"DeepL (API)"`
-- `"Azure (API)"`
-
-Comportamiento:
-- **Modo Auto**: prueba en orden `Google -> MyMemory -> Lingva`, y solo añade `DeepL` y/o `Azure` al final si ya tienen su API key guardada en `config.json`.
-- **Modo manual sin clave (`Google`, `MyMemory`, `Lingva`)**: intenta primero el motor elegido; si falla por red, timeout o límite (`HTTP 429`, `456`, `403`, cuota excedida o `5xx`), salta automáticamente a los siguientes disponibles.
-- **Modo manual con clave (`DeepL (API)` o `Azure (API)`)**:
-  - Si no hay API key en `config.json`, abre de inmediato el **panel inline** dentro de la misma ventana para pegarla y guardarla; al pulsar **Guardar**, ejecuta la traducción automáticamente.
-  - Si ya hay clave configurada y el servicio devuelve error de cuota/red/autenticación (ej. `HTTP 456` o `429`), salta automáticamente al siguiente motor disponible.
-- **Indicador de motor**: la etiqueta inferior muestra `"Vía <Motor>"` (o `"Vía <Motor> (respaldo)"` con detalle del fallo en el tooltip).
+   - Clasifica HTTP `403` como error de autenticación/permisos/cuota y mapea códigos específicos (`ny` → `nya`, `hmn` → `mww`).
 
 ---
 
-## 5. Configuración portable (`config.json`)
+## 5. Compilación, pruebas y publicación
 
-Al iniciar la aplicación por primera vez se crea `config.json` en la misma carpeta del `.exe`:
+### Compilar toda la solución (`Debug` y `Release`)
+
+```powershell
+dotnet build TraductorRapido.sln -c Debug
+dotnet build TraductorRapido.sln -c Release
+```
+
+### Ejecutar la suite de pruebas automatizadas (`xUnit`)
+
+```powershell
+dotnet test TraductorRapido.sln -c Release
+```
+
+### Ejecutar la aplicación desde código fuente
+
+```powershell
+dotnet run --project TraductorRapido.csproj
+```
+
+### Publicar ejecutable de un solo archivo (`PublishSingleFile`)
+
+- **Portable ligero** (requiere [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)):
+  ```powershell
+  dotnet publish TraductorRapido.csproj -c Release -r win-x64 -p:PublishProfile=win-x64-lite
+  ```
+- **Autocontenido (*self-contained*)** (sin requisitos previos en el equipo destino):
+  ```powershell
+  dotnet publish TraductorRapido.csproj -c Release -r win-x64 -p:PublishProfile=win-x64-standalone -p:SelfContained=true
+  ```
+
+---
+
+## 6. Configuración portable (`config.json`)
+
+Al iniciar la aplicación por primera vez se crea `config.json` junto al ejecutable:
 
 ```json
 {
@@ -119,71 +142,5 @@ Al iniciar la aplicación por primera vez se crea `config.json` en la misma carp
 }
 ```
 
-- **Selector de idiomas**: incluye listas de origen (`Auto (Detectar)` + idiomas) y destino filtradas dinámicamente según los idiomas que soporta cada API seleccionada (~100+ idiomas en Google/MyMemory/Lingva/Azure y ~35 idiomas en DeepL).
-- Se puede gestionar sin editar `config.json` manualmente:
-  - **Prompt inline automático**: aparece al elegir `DeepL (API)` o `Azure (API)` sin clave guardada.
-  - **Botón de llave** (junto al `ComboBox`): abre el panel inline para editar o borrar claves de DeepL, Azure, región de Azure y correo opcional de MyMemory.
-- Mientras alguno de los paneles de claves esté abierto, la ventana **no** se cierra al perder el foco para permitir cambiar de ventana (`Alt + Tab`) y copiar la clave.
-
----
-
-## 6. Cómo ejecutarlo y probarlo
-
-### Opción A: Descargar el ejecutable portable (Releases)
-
-1. Descarga `TraductorRapido.exe` desde la sección **Releases** de GitHub (o tras compilar en `bin\Release\net8.0-windows\win-x64\publish\TraductorRapido.exe`).
-2. Ejecútalo directamente (requiere [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) en la versión ligera de ~275 KB).
-
-*(Nota: la aplicación inicia minimizada en la bandeja del sistema — ícono azul con `"T"` junto al reloj, posiblemente dentro de `^` Mostrar iconos ocultos).*
-
-### Opción B: Clonar y ejecutar desde el código fuente
-
-```powershell
-git clone https://github.com/Aliverot/portable-tray-translator.git
-cd portable-tray-translator
-dotnet run
-```
-
-### Opción C: Recompilar o generar un `.exe` 100% autocontenido (*self-contained*)
-
-- **Publicación portable ligera** (requiere .NET 8 Desktop Runtime en el equipo destino; ~275 KB):
-  ```powershell
-  dotnet publish -c Release -r win-x64
-  ```
-- **Publicación autocontenida** (no requiere tener .NET 8 instalado en el equipo destino; mayor tamaño):
-  ```powershell
-  dotnet publish -c Release -r win-x64 -p:SelfContained=true
-  ```
-
-### Lista de verificación manual para probar la app
-
-1. **Bandeja del sistema**: confirma que aparece el ícono `"T"` en la bandeja; clic derecho muestra **Abrir** y **Salir** (doble clic también abre la ventana).
-2. **Atajo global (`Ctrl + Shift + T`)**: selecciona texto en cualquier idioma en el Bloc de notas, navegador o editor y pulsa `Ctrl + Shift + T`. Debe aparecer la ventana flotante junto al cursor con la traducción y la etiqueta de par + motor (ej. `EN → ES · Vía Google`).
-3. **Barra de idiomas (`Origen ⇄ Destino`) y edición manual**: elige cualquier par de idiomas en los selectores, pulsa `⇄` para invertir la dirección o escribe texto en la caja superior y pulsa `Enter` para traducir.
-4. **Copiar y cierre rápido**: pulsa **Copiar** (cambia brevemente a `✓ Copiado`), luego prueba cerrar la ventana con `Esc` o haciendo clic fuera de ella.
-5. **Claves API inline**: cambia el selector a `DeepL (API)` o `Azure (API)` sin clave guardada; debe desplegarse el cuadro inline para pegar la clave y traducir al pulsar **Guardar**. Pulsa el ícono de **llave** para editar o borrar claves y verifica los cambios en `config.json`.
-6. **Cierre completo**: clic derecho en el ícono de la bandeja -> **Salir**.
-
----
-
-## 7. Estado actual del proyecto
-
-**Estado**: Implementado, compilado, publicado y verificado con pruebas automatizadas con mocks y prueba de arranque portable.
-
-### Resultados verificados
-
-- **Compilación (`Debug` y `Release`)**: `dotnet build -c Debug` y `dotnet build -c Release` completados con **0 advertencias y 0 errores**.
-- **Publicación `PublishSingleFile`**: `dotnet publish -c Release -r win-x64` generó `TraductorRapido.exe` (`274,621` bytes) en `bin\Release\net8.0-windows\win-x64\publish\`, sin DLLs ni archivos `.pdb` adicionales.
-- **Pruebas unitarias y mocks HTTP**: **56 passed, 0 failed**, cubriendo:
-  - Detección multi-idioma (`LanguageDetector` con scripts Unicode y heurística latina).
-  - Catálogo de idiomas (`LanguageCatalog`), filtrado por proveedor y mapeo de códigos para los 5 motores.
-  - Carga, guardado y limpieza portable de `config.json` en `ConfigService` (incluyendo `sourceLanguage` y `targetLanguage`).
-  - Construcción de URLs, cabeceras (`Authorization: DeepL-Auth-Key ...`, `Ocp-Apim-Subscription-Key`, `Ocp-Apim-Subscription-Region`, `&de=`), cuerpos JSON y parseo de respuestas en los 5 proveedores.
-  - Prioridad de `Auto`, omisión de proveedores no compatibles o sin clave, fallback ante HTTP `429`, `456`, `403` y cuota de MyMemory, excepción `MissingApiKey` en modo manual sin clave y corrección automática de dirección.
-- **Pruebas de UI**: **8 passed, 0 failed**, validando `DarkScrollTextBox` (scroll condicional), `DarkComboBox` (límite de 12 elementos y `WM_PAINT`) y filtrado dinámico de idiomas al cambiar a `DeepL (API)` en `FloatingTranslatorForm`.
-- **Prueba de arranque portable (*smoke test*)**: copia aislada de `TraductorRapido.exe` ejecutada durante 2 segundos; permaneció activa en segundo plano (`HasExited=False`) y creó automáticamente `config.json` junto al ejecutable.
-
-### Pendiente / Opcional a futuro
-
-- **Validación interactiva en vivo**: probar manualmente `Ctrl + Shift + T` y los endpoints reales en red desde tu sesión de Windows (las pruebas automatizadas usaron respuestas HTTP simuladas).
-- **Mejoras opcionales posibles**: opción de iniciar con Windows en el menú contextual, atajo configurable en `config.json` o historial breve de traducciones.
+- Las claves se muestran ocultas por defecto (`UseSystemPasswordChar`) en los paneles inline, con botones **Ver / Ocultar** y **Mostrar claves / Ocultar claves** que se restablecen al cerrar cada panel.
+- Si `config.json` resulta dañado externamente, nunca se sobrescribe automáticamente: se respalda en `config.json.corrupt.bak` y la aplicación opera con valores en memoria hasta guardar explícitamente nuevos cambios.

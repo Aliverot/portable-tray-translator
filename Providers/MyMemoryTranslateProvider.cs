@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using TraductorRapido.Models;
 
@@ -6,6 +7,7 @@ namespace TraductorRapido.Providers;
 
 public sealed class MyMemoryTranslateProvider : ITranslationProvider
 {
+    private const int MaxUtf8QueryBytes = 500;
     private readonly HttpClient _httpClient;
 
     public MyMemoryTranslateProvider(HttpClient httpClient)
@@ -27,6 +29,14 @@ public sealed class MyMemoryTranslateProvider : ITranslationProvider
 
     public async Task<TranslationResult> TranslateAsync(TranslationRequest request, AppConfig config, CancellationToken ct)
     {
+        if (Encoding.UTF8.GetByteCount(request.Text) > MaxUtf8QueryBytes)
+        {
+            throw new TranslationProviderException(
+                DisplayName,
+                ProviderFailureKind.RateLimitOrQuota,
+                "Texto supera el límite de 500 bytes de MyMemory.");
+        }
+
         string resolvedSource = string.Equals(request.SourceLanguage, LanguageCatalog.AutoCode, StringComparison.OrdinalIgnoreCase)
             ? Services.LanguageDetector.DetectFallbackSourceForMyMemory(request.Text, request.TargetLanguage)
             : request.SourceLanguage;

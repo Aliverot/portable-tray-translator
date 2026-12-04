@@ -15,7 +15,7 @@ public sealed class AppConfig
 
     public void Normalize()
     {
-        SelectedProvider = string.IsNullOrWhiteSpace(SelectedProvider) ? "Auto" : SelectedProvider.Trim();
+        SelectedProvider = ProviderModeHelper.ToConfigKey(ProviderModeHelper.FromConfigKey(SelectedProvider));
 
         LanguageOption? source = LanguageCatalog.FindByCode(SourceLanguage);
         SourceLanguage = source is not null ? source.Code : LanguageCatalog.AutoCode;

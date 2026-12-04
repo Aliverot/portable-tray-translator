@@ -65,7 +65,7 @@ public sealed class AzureTranslateProvider : ITranslationProvider
             _httpClient,
             httpRequest,
             DisplayName,
-            treat403AsAuthError: false,
+            treat403AsAuthError: true,
             ct).ConfigureAwait(false);
 
         try

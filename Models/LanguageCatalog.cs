@@ -267,6 +267,8 @@ public static class LanguageCatalog
             "es-419" => "es",
             "fr-ca" => "fr-ca",
             "sr" => "sr-Latn",
+            "ny" => "nya",
+            "hmn" => "mww",
             var other => other
         };
     }
@@ -311,6 +313,10 @@ public static class LanguageCatalog
                 return "es-419";
             case "fr-ca":
                 return "fr-CA";
+            case "nya":
+                return "ny";
+            case "mww":
+                return "hmn";
         }
 
         if (ByCode.TryGetValue(lower, out LanguageOption? exact))
