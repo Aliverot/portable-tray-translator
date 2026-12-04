@@ -1,0 +1,102 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag existente a publicar (ej. v1.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run automated tests
+        run: dotnet test TraductorRapido.sln -c Release --nologo
+
+      - name: Publish lite and standalone single-file executables
+        shell: pwsh
+        run: |
+          dotnet publish TraductorRapido.csproj -c Release -r win-x64 -p:PublishProfile=win-x64-lite -p:SelfContained=false -o publish-out/lite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          dotnet publish TraductorRapido.csproj -c Release -r win-x64 -p:PublishProfile=win-x64-standalone -p:SelfContained=true -o publish-out/standalone
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare release assets and checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "release-assets" -Force | Out-Null
+          Copy-Item "publish-out/lite/TraductorRapido.exe" "release-assets/TraductorRapido-win-x64-lite.exe" -Force
+          Copy-Item "publish-out/standalone/TraductorRapido.exe" "release-assets/TraductorRapido-win-x64-standalone.exe" -Force
+
+          $hashes = Get-FileHash -Algorithm SHA256 "release-assets/TraductorRapido-win-x64-lite.exe", "release-assets/TraductorRapido-win-x64-standalone.exe" |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" }
+          $hashes | Set-Content -Path "release-assets/SHA256SUMS.txt" -Encoding utf8
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $liteBytes = (Get-Item "release-assets/TraductorRapido-win-x64-lite.exe").Length
+          $standaloneBytes = (Get-Item "release-assets/TraductorRapido-win-x64-standalone.exe").Length
+          $liteKb = [math]::Round($liteBytes / 1KB, 0)
+          $standaloneMb = [math]::Round($standaloneBytes / 1MB, 1)
+
+          $notesTemplate = @'
+          ## Portable Tray Translator __TAG__
+
+          Traductor de escritorio ultra ligero y portable para Windows (`.NET 8`, `WinForms`), **sin librerías externas (0 paquetes NuGet)** y compilado en un único ejecutable.
+
+          ### Descarga
+          Elige la versión que prefieras (ambas son un único archivo portable):
+          - **`TraductorRapido-win-x64-lite.exe`** (~__LITE_KB__ KB): ultra ligera, requiere [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) x64 en Windows.
+          - **`TraductorRapido-win-x64-standalone.exe`** (~__STANDALONE_MB__ MB): incluye .NET 8 dentro del mismo `.exe`, lista para usar sin requisitos previos.
+          - **`SHA256SUMS.txt`**: sumas de verificación SHA-256 generadas en la compilación.
+
+          ---
+          '@
+          $notes = $notesTemplate.Replace('__TAG__', $tag).Replace('__LITE_KB__', "$liteKb").Replace('__STANDALONE_MB__', "$standaloneMb")
+          $notes | Set-Content -Path "release-notes.md" -Encoding utf8
+
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+
+          if ($exists) {
+            gh release upload $tag `
+              "release-assets/TraductorRapido-win-x64-lite.exe" `
+              "release-assets/TraductorRapido-win-x64-standalone.exe" `
+              "release-assets/SHA256SUMS.txt" `
+              --clobber
+          } else {
+            gh release create $tag `
+              "release-assets/TraductorRapido-win-x64-lite.exe" `
+              "release-assets/TraductorRapido-win-x64-standalone.exe" `
+              "release-assets/SHA256SUMS.txt" `
+              --title "$tag — Portable Tray Translator (Windows x64)" `
+              --notes-file "release-notes.md" `
+              --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
